@@ -1,0 +1,10 @@
+{
+  "description": "A dashboard that organizes key information and metrics in a consistent design, helping users monitor activity and make informed decisions.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}

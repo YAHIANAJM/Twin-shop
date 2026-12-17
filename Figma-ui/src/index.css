@@ -1,0 +1,61 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap');
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Inter', Arial, sans-serif;
+  --color-canvas: #deddd9;
+  --color-shell: #f2f1ef;
+  --color-surface: #f8f7f7;
+  --color-line: #eeedeb;
+  --color-ink: #242424;
+  --color-muted: #64635f;
+  --color-erp-navy: #172B4D;
+  --color-erp-green: #246B59;
+  --color-erp-amber: #F0A44B;
+  --color-erp-bg: #F4F6F8;
+  --color-erp-text: #182230;
+  --color-erp-muted: #566375;
+  --color-erp-line: #E5E9EF;
+}
+
+@media print {
+  body:has(.erp-print[open]) #erp-workspace { display: none; }
+  .erp-print[open] { position: static; width: 100%; max-width: none; max-height: none; margin: 0; border: 0; box-shadow: none; }
+  .erp-print::backdrop { display: none; }
+}
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    @apply bg-canvas font-sans text-ink;
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
+  }
+
+  :where(a, button, input, select, textarea, summary, [role='button'], [role='tab']):focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      scroll-behavior: auto !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
