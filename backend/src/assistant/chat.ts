@@ -34,6 +34,7 @@ export async function activeSession(userId: string): Promise<ActiveSession | nul
 async function sessionFor(userId: string): Promise<ActiveSession> {
   const current = await activeSession(userId)
   if (current) return current
+  void deleteExpiredSessions().catch(() => undefined) // a new chat starts: also tidy old ones (serverless has no hourly timer)
   const { rows } = await query<{ id: string; expires_at: Date }>(
     `insert into assistant_sessions (user_id, expires_at) values ($1, now() + make_interval(secs => $2)) returning id, expires_at`,
     [userId, env.ASSISTANT_SESSION_HOURS * 3600])

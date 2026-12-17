@@ -1,48 +1,10 @@
-import cookieParser from 'cookie-parser'
-import cors from 'cors'
-import express from 'express'
-import helmet from 'helmet'
-import { assistantRouter } from './assistant/routes'
+import { app } from './app'
 import { deleteExpiredSessions } from './assistant/chat'
 import { groqConfigured } from './assistant/groq'
-import { authRouter } from './auth/routes'
-import { usersRouter } from './users/routes'
 import { env } from './config/env'
 import { checkDatabase } from './db/startup-check'
 import { checkMail } from './mail/mailer'
-import { pool, query } from './db/pool'
-
-const app = express()
-app.set('trust proxy', 1) // behind the Vite proxy / a reverse proxy: req.ip is the real client
-// One line per request: method, endpoint, status, time (and who, once signed in). Query strings, bodies, audio and tokens are never printed.
-app.use((req, res, next) => {
-  const t0 = Date.now()
-  res.on('close', () => {
-    const code = res.statusCode
-    const color = code >= 500 ? '\x1b[31m' : code >= 400 ? '\x1b[33m' : '\x1b[32m'
-    const who = req.user?.code ? ` ${req.user.code}` : ''
-    const aborted = res.writableFinished ? '' : ' (connection closed early)'
-    console.log(`[api] ${req.method} ${req.originalUrl.split('?')[0]} ${color}${code}\x1b[0m ${Date.now() - t0} ms${who}${aborted}`)
-  })
-  next()
-})
-app.use(helmet())
-app.use(cors({ origin: env.CORS_ORIGIN, credentials: true })) // credentials: lets the browser send the refresh cookie
-app.use(express.json())
-app.use(cookieParser())
-
-app.get('/api/health', async (_req, res) => {
-  try {
-    await query('select 1')
-    res.json({ status: 'ok', database: 'up' })
-  } catch {
-    res.status(503).json({ status: 'degraded', database: 'down' })
-  }
-})
-
-app.use('/api/auth', authRouter)
-app.use('/api/users', usersRouter)
-app.use('/api/assistant', assistantRouter)
+import { pool } from './db/pool'
 
 async function main() {
   console.log(`[boot] Twin Shop API starting (${env.NODE_ENV})`)

@@ -1,0 +1,45 @@
+import cookieParser from 'cookie-parser'
+import cors from 'cors'
+import express from 'express'
+import helmet from 'helmet'
+import { assistantRouter } from './assistant/routes'
+import { authRouter } from './auth/routes'
+import { usersRouter } from './users/routes'
+import { env } from './config/env'
+import { query } from './db/pool'
+
+// The whole API without listening: server.ts runs it as a normal server, api/index.js (Vercel) runs it as a serverless function.
+export const app = express()
+app.set('trust proxy', 1) // behind the Vite proxy / a reverse proxy: req.ip is the real client
+// One line per request: method, endpoint, status, time (and who, once signed in). Query strings, bodies, audio and tokens are never printed.
+app.use((req, res, next) => {
+  const t0 = Date.now()
+  res.on('close', () => {
+    const code = res.statusCode
+    const color = code >= 500 ? '\x1b[31m' : code >= 400 ? '\x1b[33m' : '\x1b[32m'
+    const who = req.user?.code ? ` ${req.user.code}` : ''
+    const aborted = res.writableFinished ? '' : ' (connection closed early)'
+    console.log(`[api] ${req.method} ${req.originalUrl.split('?')[0]} ${color}${code}\x1b[0m ${Date.now() - t0} ms${who}${aborted}`)
+  })
+  next()
+})
+app.use(helmet())
+app.use(cors({ origin: env.CORS_ORIGIN, credentials: true })) // credentials: lets the browser send the refresh cookie
+app.use(express.json())
+app.use(cookieParser())
+
+app.get('/api/health', async (_req, res) => {
+  try {
+    await query('select 1')
+    res.json({ status: 'ok', database: 'up' })
+  } catch {
+    res.status(503).json({ status: 'degraded', database: 'down' })
+  }
+})
+
+app.use('/api/auth', authRouter)
+app.use('/api/users', usersRouter)
+app.use('/api/assistant', assistantRouter)
+
+
+export default app

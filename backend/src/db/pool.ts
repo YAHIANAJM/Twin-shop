@@ -5,7 +5,7 @@ import { env } from '../config/env'
 export const pool = new Pool({
   connectionString: env.DATABASE_URL,
   ssl: { rejectUnauthorized: false },
-  max: 10,
+  max: process.env.VERCEL ? 3 : 10, // serverless: many small instances, keep each one light
   idleTimeoutMillis: 30_000,
   connectionTimeoutMillis: 10_000,
 })
