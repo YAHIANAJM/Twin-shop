@@ -1,4 +1,5 @@
 import { ApiError, apiRaw } from '../auth/AuthContext'
+import { getLang } from '../i18n/translate'
 
 // Voice for the assistant. Hearing: the browser records ONE sentence (it stops by itself when you stop talking) and the server turns it into text
 // (Whisper, any language). Speaking: the browser's own voices (free, works offline, picks the voice of the answer's language).
@@ -87,7 +88,7 @@ export async function listen(signal: AbortSignal, onLevel?: (level: number) => v
 
 /** Audio -> text (any language) through our server. Returns '' when nothing understandable was said. */
 export async function transcribe(blob: Blob): Promise<string> {
-  const res = await apiRaw('/api/assistant/transcribe', { method: 'POST', body: blob, headers: { 'Content-Type': blob.type || 'audio/webm' } })
+  const res = await apiRaw(`/api/assistant/transcribe?lang=${getLang()}`, { method: 'POST', body: blob, headers: { 'Content-Type': blob.type || 'audio/webm' } })
   const out = (await res.json()) as { text?: string }
   return (out.text ?? '').trim()
 }

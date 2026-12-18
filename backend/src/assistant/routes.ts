@@ -80,7 +80,8 @@ assistantRouter.post('/transcribe', voiceLimiter, audioBody, async (req, res) =>
   const t0 = Date.now()
   try {
     const mime = (req.headers['content-type'] ?? 'audio/webm').split(';')[0]
-    const out = await groqTranscribe(audio, mime)
+    const h = String(req.query.lang ?? '')
+    const out = await groqTranscribe(audio, mime, h === 'en' || h === 'fr' || h === 'ar' ? h : undefined)
     console.log(`[assistant] ${req.user!.code} voice ${audio.length} bytes, language ${out.language || '?'}, ${out.text ? 'heard' : 'nothing heard'} (${Date.now() - t0} ms)`) // never the audio or the words
     res.json(out)
   } catch (err) {

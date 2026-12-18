@@ -1,0 +1,40 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Icon, button, type Column } from './erpUI'
+import { exportRows, type ExportFormat } from './exporters'
+import type { Entry } from './erpData'
+
+/** The page title row (big title on the left, the same action buttons on the right) and the toolbar under it. */
+export const dark = 'inline-flex min-h-9 items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-[#2B2B2B] px-3.5 text-sm font-medium text-white shadow-sm hover:bg-black'
+
+export function PageHeader({ title, description, actions }: { title: string; description?: string; actions?: ReactNode }) {
+  return <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
+    <div className="min-w-0"><h1 className="text-[32px] leading-tight font-semibold tracking-[-0.045em] sm:text-[40px]">{title}</h1>{description && <p className="mt-1 text-sm text-erp-muted">{description}</p>}</div>
+    {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+  </div>
+}
+
+/** The second header: filters on one side, export on the other. */
+export function Toolbar({ children }: { children: ReactNode }) {
+  return <div className="flex flex-wrap items-center justify-between gap-2 border-b border-erp-line pb-3">{children}</div>
+}
+
+const formats: [ExportFormat, string, string][] = [['pdf', 'PDF document', 'print'], ['excel', 'Excel spreadsheet', 'chart'], ['word', 'Word document', 'doc'], ['csv', 'CSV file', 'download']]
+
+/** Export dropdown: PDF / Excel / Word / CSV of whatever rows the page shows. */
+export function ExportMenu({ name, rows, columns, disabled }: { name: string; rows: Entry[]; columns: Column[]; disabled?: boolean }) {
+  const [open, setOpen] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const away = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false) }
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
+    document.addEventListener('mousedown', away); document.addEventListener('keydown', esc)
+    return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', esc) }
+  }, [open])
+  return <div className="relative" ref={box}>
+    <button type="button" className={`${button} min-h-9`} aria-haspopup="menu" aria-expanded={open} disabled={disabled} onClick={() => setOpen(!open)}><Icon name="download" className="size-4"/>Export<Icon name="down" className="size-3.5"/></button>
+    {open && <div role="menu" className="absolute end-0 top-full z-30 mt-1.5 w-52 overflow-hidden rounded-xl border border-erp-line bg-white p-1 shadow-xl">
+      {formats.map(([f, label, icon]) => <button type="button" role="menuitem" key={f} className="flex min-h-10 w-full items-center gap-2.5 rounded-lg px-2.5 text-start text-sm hover:bg-erp-bg" onClick={() => { setOpen(false); exportRows(f, name, rows, columns) }}><Icon name={icon} className="size-4 text-erp-muted"/>{label}</button>)}
+    </div>}
+  </div>
+}

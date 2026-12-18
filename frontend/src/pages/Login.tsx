@@ -35,7 +35,7 @@ export default function Login() {
 
   return <AuthLayout onSubmit={submit}>
         <div className="mb-3">
-          <h2 className="inline-block border-b-2 border-erp-amber pr-3 pb-1 text-[34px] leading-tight font-semibold tracking-[-0.04em]">Sign in</h2>
+          <h2 className="inline-block border-b-2 border-erp-amber pe-3 pb-1 text-[34px] leading-tight font-semibold tracking-[-0.04em]">Sign in</h2>
           <p className="mt-3 text-[15px] text-erp-muted">Welcome back. Enter your details to open your workspace.</p>
         </div>
 
@@ -47,8 +47,8 @@ export default function Login() {
         <label className="grid gap-1.5">
           <span className="text-[13px] font-semibold text-erp-muted">Password</span>
           <span className="relative block">
-            <input type={showPassword ? 'text' : 'password'} required autoComplete="current-password" placeholder="••••••••" value={password} onChange={(e) => setPassword(e.target.value)} className={`${control} pr-16`} />
-            <button type="button" aria-pressed={showPassword} onClick={() => setShowPassword(!showPassword)} className="absolute top-1/2 right-2 -translate-y-1/2 rounded-md px-2 py-1 text-[13px] font-semibold text-erp-primary hover:bg-erp-primary-soft">{showPassword ? 'Hide' : 'Show'}</button>
+            <input type={showPassword ? 'text' : 'password'} required autoComplete="current-password" placeholder="••••••••" value={password} onChange={(e) => setPassword(e.target.value)} className={`${control} pe-16`} />
+            <button type="button" aria-pressed={showPassword} onClick={() => setShowPassword(!showPassword)} className="absolute top-1/2 end-2 -translate-y-1/2 rounded-md px-2 py-1 text-[13px] font-semibold text-erp-primary hover:bg-erp-primary-soft">{showPassword ? 'Hide' : 'Show'}</button>
           </span>
         </label>
 

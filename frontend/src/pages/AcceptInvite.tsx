@@ -46,13 +46,13 @@ export default function AcceptInvite() {
   return <AuthLayout onSubmit={submit}>
     {state === 'checking' && <p className="text-[15px] text-erp-muted">Checking your invitation…</p>}
     {state === 'invalid' && <>
-      <div><h2 className="inline-block border-b-2 border-erp-amber pr-3 pb-1 text-[30px] leading-tight font-semibold tracking-[-0.04em]">Invitation not valid</h2></div>
+      <div><h2 className="inline-block border-b-2 border-erp-amber pe-3 pb-1 text-[30px] leading-tight font-semibold tracking-[-0.04em]">Invitation not valid</h2></div>
       <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-[13px] text-red-700">{message || 'This invitation link is missing or incomplete. Open the link from your email again.'}</p>
       <Link to="/login" className={`${primary} w-full`}>Go to sign in</Link>
     </>}
     {state === 'ok' && info && <>
       <div className="mb-1">
-        <h2 className="inline-block border-b-2 border-erp-amber pr-3 pb-1 text-[30px] leading-tight font-semibold tracking-[-0.04em]">Welcome, {info.name.split(' ')[0]}</h2>
+        <h2 className="inline-block border-b-2 border-erp-amber pe-3 pb-1 text-[30px] leading-tight font-semibold tracking-[-0.04em]">Welcome, {info.name.split(' ')[0]}</h2>
         <p className="mt-3 text-[15px] text-erp-muted"><strong className="text-erp-text">{info.invitedBy ?? 'The Director'}</strong> invited you to Twin Shop with the role <strong className="text-erp-text">{info.role === 'director' ? 'Director / Admin' : 'Assistant'}</strong>.</p>
       </div>
       <div className="rounded-xl bg-erp-primary-soft p-3.5">
@@ -64,8 +64,8 @@ export default function AcceptInvite() {
       <p className="text-[14px] text-erp-muted">Choose a password for your account, then accept the invitation.</p>
       <label className="grid gap-1.5"><span className="text-[13px] font-semibold text-erp-muted">Email</span><input type="email" value={info.email} readOnly autoComplete="username" className={`${control} bg-erp-bg`} /></label>
       <label className="grid gap-1.5"><span className="text-[13px] font-semibold text-erp-muted">Choose a password (min. {MIN} characters)</span>
-        <span className="relative block"><input type={show ? 'text' : 'password'} required minLength={MIN} autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} className={`${control} pr-16`} />
-          <button type="button" aria-pressed={show} onClick={() => setShow(!show)} className="absolute top-1/2 right-2 -translate-y-1/2 rounded-md px-2 py-1 text-[13px] font-semibold text-erp-primary hover:bg-erp-primary-soft">{show ? 'Hide' : 'Show'}</button></span>
+        <span className="relative block"><input type={show ? 'text' : 'password'} required minLength={MIN} autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} className={`${control} pe-16`} />
+          <button type="button" aria-pressed={show} onClick={() => setShow(!show)} className="absolute top-1/2 end-2 -translate-y-1/2 rounded-md px-2 py-1 text-[13px] font-semibold text-erp-primary hover:bg-erp-primary-soft">{show ? 'Hide' : 'Show'}</button></span>
       </label>
       <label className="grid gap-1.5"><span className="text-[13px] font-semibold text-erp-muted">Repeat the password</span><input type={show ? 'text' : 'password'} required autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} className={control} /></label>
       {message && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-[13px] text-red-700">{message}</p>}

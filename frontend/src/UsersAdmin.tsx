@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { ApiError, api } from './auth/AuthContext'
 import { type Entry } from './erpData'
 import { navigation } from './erpModules'
+import { locale } from './i18n/translate'
 import { Badge, Field, Icon, Modal, Table, button, control, primary, type Column } from './erpUI'
 
 interface Invitation { id: string; email: string; name: string; role: 'director' | 'assistant'; pages: string[] | null; invitedBy: string | null; expiresAt: string }
@@ -147,7 +148,7 @@ function PagePicker({ value, onChange }: { value: string[]; onChange: (v: string
   return <fieldset className="grid gap-2">
     <legend className="flex w-full items-center justify-between gap-2 text-[13px] font-semibold text-erp-muted"><span>Pages they can see and open</span>
       <span className="flex gap-3 text-[13px] font-semibold text-erp-primary"><button type="button" onClick={() => onChange(GRANTABLE)}>All</button><button type="button" onClick={() => onChange([])}>None</button></span></legend>
-    <div className="grid gap-x-3 sm:grid-cols-2">{GRANTABLE.map((p) => <label key={p} className="flex min-h-9 items-center gap-2 text-sm"><input type="checkbox" checked={value.includes(p)} onChange={() => toggle(p)} className="size-4 accent-[#7C4DFF]" />{p}</label>)}</div>
+    <div className="grid gap-x-3 sm:grid-cols-2">{GRANTABLE.map((p) => <label key={p} className="flex min-h-9 items-center gap-2 text-sm"><input type="checkbox" checked={value.includes(p)} onChange={() => toggle(p)} className="size-4 accent-[#2B2B2B]" />{p}</label>)}</div>
   </fieldset>
 }
 
@@ -184,7 +185,7 @@ function PendingModal({ inv, close, resend, revoke }: { inv: Invitation; close: 
   return <Modal title="Pending invitation" close={close}>
     <div className="grid gap-3 text-sm">
       <p><strong>{inv.name}</strong> · {inv.email}</p>
-      <p className="flex flex-wrap items-center gap-2"><Badge value="Pending" /><span>{roleLabel(inv.role)}</span><span className="text-erp-muted">· invited by {inv.invitedBy ?? 'the Director'} · expires {new Date(inv.expiresAt).toLocaleDateString()}</span></p>
+      <p className="flex flex-wrap items-center gap-2"><Badge value="Pending" /><span>{roleLabel(inv.role)}</span><span className="text-erp-muted">· invited by {inv.invitedBy ?? 'the Director'} · expires {new Date(inv.expiresAt).toLocaleDateString(locale())}</span></p>
       <div><p className="mb-1 text-[13px] font-semibold text-erp-muted">Pages</p>
         {inv.role === 'director' ? <p>Every page.</p> : inv.pages?.length ? <ul className="grid gap-1 sm:grid-cols-2">{inv.pages.map((p) => <li key={p}>☑ {p}</li>)}</ul> : <p>{inv.pages ? 'None yet.' : 'Default Assistant pages.'}</p>}</div>
       <p className="text-erp-muted">The status becomes Active as soon as they open the link and accept.</p>
@@ -198,7 +199,7 @@ function InviteResultModal({ result, close }: { result: InviteResult; close: () 
   return <Modal title={result.emailSent ? 'Invitation sent' : 'Invitation created'} close={close}>
     <div className="grid gap-3 text-sm">
       {result.emailSent
-        ? <p>The invitation email was sent to <strong>{i.email}</strong>. The link works once and expires on {new Date(i.expiresAt).toLocaleDateString()}.</p>
+        ? <p>The invitation email was sent to <strong>{i.email}</strong>. The link works once and expires on {new Date(i.expiresAt).toLocaleDateString(locale())}.</p>
         : <>
           <p role="status" className="rounded-lg bg-amber-50 p-3 text-amber-900">{result.reason === 'SMTP_NOT_CONFIGURED' ? 'Email sending is not set up on the server yet, so nothing was emailed.' : 'The email could not be sent.'} Copy this link and send it to <strong>{i.email}</strong> yourself. It is shown only now.</p>
           <code className="break-all rounded-lg bg-erp-bg p-3 text-xs select-all">{result.link}</code>

@@ -1,13 +1,14 @@
+import { locale } from './i18n/translate'
 export type Entry = { id: string; [key: string]: string | number | undefined }
 export type Line = { product: string; qty: number; price: number }
 export type Delivery = { id: string; party: string; date: string; lines: Line[]; discount: number; notes: string; confirmed: boolean }
 export type Bill = { id: string; type: 'Sales' | 'Purchase'; party: string; date: string; due: string; total: number; links: string[]; attachment?: string }
-export type Payment = { id: string; invoice: string; date: string; total: number; method: string; reference: string; notes: string; delivery?: string }
+export type Payment = { id: string; invoice: string; date: string; total: number; method: string; reference: string; notes: string; delivery?: string; file?: string; fileUrl?: string }
 export type Store = { clients: Entry[]; suppliers: Entry[]; products: Entry[]; deliveries: Delivery[]; invoices: Bill[]; payments: Payment[]; movements: Entry[]; expenses: Entry[]; employees: Entry[]; attendance: Entry[]; categories: Entry[]; logs: Entry[]; payroll: Entry[]; users: Entry[] }
 export type Key = keyof Store | 'stock'
 export const day = (value = new Date()) => value.toLocaleDateString('sv-SE')
 export const offset = (n: number, from = day()) => { const date = new Date(`${from}T12:00:00`); date.setDate(date.getDate() + n); return day(date) }
-export const pretty = (value: string) => value ? new Date(`${value}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—'
+export const pretty = (value: string) => value ? new Date(`${value}T12:00:00`).toLocaleDateString(locale(), { month: 'short', day: 'numeric', year: 'numeric' }) : '—'
 export const cash = (n: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: n % 1 ? 2 : 0 }).format(n)
 export const round = (n: number) => Math.round(n * 100) / 100
 export const amount = (doc: Delivery) => round(doc.lines.reduce((a, l) => a + l.qty * l.price, 0) * (1 - doc.discount / 100))

@@ -45,6 +45,6 @@ export default function ChangePassword({ forced = false, close }: { forced?: boo
     </div>
   </form>
 
-  if (forced) return <div className="fixed inset-0 z-50 grid place-items-center bg-[#2A1B5C]/70 p-4"><div role="dialog" aria-modal="true" aria-label="Choose a new password" className="w-full max-w-md rounded-xl bg-white p-5 shadow-2xl"><h2 className="mb-3 text-lg font-semibold">Choose a new password</h2>{form}</div></div>
+  if (forced) return <div className="fixed inset-0 z-50 grid place-items-center bg-[#141414]/70 p-4"><div role="dialog" aria-modal="true" aria-label="Choose a new password" className="w-full max-w-md rounded-xl bg-white p-5 shadow-2xl"><h2 className="mb-3 text-lg font-semibold">Choose a new password</h2>{form}</div></div>
   return <Modal title="Change password" close={close ?? (() => undefined)}>{form}</Modal>
 }

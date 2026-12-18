@@ -3,24 +3,30 @@
 
 export type Lang = 'en' | 'fr' | 'ar'
 
+// The model is told to write <say>...</say>; it sometimes writes <said>, <says> or <speak>. Accept them all so a tag never shows in the chat.
+const SAY = '(?:say|said|says|speak|spoken)'
+const TAGS = new RegExp(`</?${SAY}>`, 'gi')
+
 /** en / fr / ar from the text itself (the user's languages). Good enough to pick a voice and an acknowledgement. */
 export function detectLang(text: string): Lang {
   if (/[\u0600-\u06FF]/.test(text)) return 'ar'
+  // Darija written with Latin letters ("wdini l les factures", "bghit nchouf")
+  if (/\b(wdini|wdiini|bghit|bghyt|nchouf|chouf|chhal|shhal|kifach|kifash|3afak|afak|dyal|dial|khassni|khasni|ghadi|bzaf|daba|wach|wash|mzyan|safi)\b/i.test(text)) return 'ar'
   if (/[àâçéèêëîïôûùüÿœ]/i.test(text) || /\b(le|la|les|des|une?|je|tu|nous|vous|est|et|pour|avec|merci|oui|bonjour|salut|ouvre|ouvrir|montre|emm[eè]ne|va|combien|quels?|quelles?|aujourd'hui)\b/i.test(text)) return 'fr'
   return 'en'
 }
 
 /** "<say>spoken part</say> details for the chat" -> both parts. Without tags everything is "rest". */
 export function splitSay(content: string): { say: string; rest: string } {
-  const m = /<say>([\s\S]*?)<\/say>/i.exec(content)
-  if (!m) return { say: '', rest: content.replace(/<\/?say>/gi, '').trim() }
+  const m = new RegExp(`<${SAY}>([\\s\\S]*?)</${SAY}>`, 'i').exec(content)
+  if (!m) return { say: '', rest: content.replace(TAGS, '').trim() }
   return { say: m[1].trim(), rest: (content.slice(0, m.index) + content.slice(m.index + m[0].length)).trim() }
 }
 
 /** Text that sounds right when read aloud: no markdown, no emojis, no ids in brackets. */
 export function plainSpeech(text: string): string {
   return text
-    .replace(/<\/?say>/gi, '')
+    .replace(TAGS, '')
     .replace(/[*_`#>]+/g, '')
     .replace(/\p{Extended_Pictographic}/gu, '')
     .replace(/\s*\n+\s*/g, '. ')

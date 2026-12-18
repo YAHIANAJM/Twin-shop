@@ -120,13 +120,16 @@ export async function runChat(user: AccessClaims, text: string, emit: (e: ChatEv
   const tools = await toolsFor(ctx)
   const system: GroqMessage = { role: 'system', content: buildSystemPrompt(user, tools, undefined, voice) }
   const messages: GroqMessage[] = [system, ...(await history(session.id))]
+  // The model copies the language of the history and of the (English) instructions: remind it, on this turn only, which language the user just used.
+  const last = messages[messages.length - 1]
+  if (last.role === 'user' && lang !== 'en') last.content += lang === 'ar' ? '\n\n(ردّ بالحروف العربية وبكلمات بسيطة، بنفس أسلوبي.)' : '\n\n(Réponds en français.)'
 
   for (let step = 0; step < MAX_STEPS; step++) {
     if (!isOpen()) return // the browser went away: stop spending tokens
     const t0 = Date.now()
     let reply
     try {
-      reply = await groqChat(messages, toGroqTools(tools))
+      reply = await groqChat(messages, toGroqTools(tools), `${user.code} step ${step + 1}`)
     } catch (err) {
       const e = err as GroqError
       emit({ type: 'error', code: e.code ?? 'UNAVAILABLE', message: e.message })
@@ -137,7 +140,7 @@ export async function runChat(user: AccessClaims, text: string, emit: (e: ChatEv
     console.log(`[assistant] ${user.code} model ${env.GROQ_MODEL} step ${step + 1}: ${reply.toolCalls.length ? reply.toolCalls.map((c) => c.function.name).join(', ') : 'answer'} (${Date.now() - t0} ms, ${reply.tokens} tokens)`)
 
     if (!reply.toolCalls.length) {
-      const shaped = shape(reply.content || 'Sorry, I could not find an answer.', voice)
+      const shaped = shape(reply.content || (lang === 'ar' ? 'عذرا، ما لقيت جوابا.' : lang === 'fr' ? 'Désolé, je n’ai pas trouvé de réponse.' : 'Sorry, I could not find an answer.'), voice)
       await save(session.id, { role: 'assistant', content: shaped.text })
       emit({ type: 'message', ...shaped, text: shaped.text, lang })
       return
@@ -157,6 +160,7 @@ export async function runChat(user: AccessClaims, text: string, emit: (e: ChatEv
       const run = await runTool(call.function.name, call.function.arguments, ctx)
       let content = JSON.stringify(run.data)
       if (content.length > MAX_TOOL_CHARS) content = JSON.stringify({ truncated: true, note: 'Result too long, ask the user to narrow the search.', preview: content.slice(0, MAX_TOOL_CHARS) })
+      console.log(`[assistant:context] ${user.code} tool ${call.function.name} returned ${run.ok ? '' : '(failed) '}${JSON.stringify(run.data).length} chars${JSON.stringify(run.data).length > MAX_TOOL_CHARS ? ` -> cut to ${MAX_TOOL_CHARS}` : ''}`)
       messages.push({ role: 'tool', tool_call_id: call.id, content })
       await save(session.id, { role: 'tool', content, tool_call_id: call.id, tool_name: call.function.name, ok: run.ok, ms: run.ms })
 
@@ -184,7 +188,7 @@ export async function runChat(user: AccessClaims, text: string, emit: (e: ChatEv
       return
     }
   }
-  const msg = 'I could not finish that. Please ask in a simpler way.'
+  const msg = lang === 'ar' ? 'ما قدرت نكمل هادشي. عاود سولني بطريقة أبسط.' : lang === 'fr' ? 'Je n’ai pas pu terminer. Reformulez plus simplement, s’il vous plaît.' : 'I could not finish that. Please ask in a simpler way.'
   await save(session.id, { role: 'assistant', content: msg })
   emit({ type: 'message', text: msg, lang, ...(voice ? { spoken: msg } : {}) })
 }

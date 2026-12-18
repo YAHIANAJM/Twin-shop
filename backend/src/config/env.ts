@@ -41,11 +41,13 @@ const schema = z.object({
   GROQ_BASE_URL: z.string().url().default('https://api.groq.com/openai/v1'), // only changed in tests (a fake model server)
   GROQ_MODEL: z.string().default('qwen/qwen3.8-27b'),
   GROQ_STT_MODEL: z.string().default('whisper-large-v3-turbo'), // speech to text (voice input)
+  GROQ_STT_MODEL_AR: z.string().default('whisper-large-v3'), // used when the first listen did not sound like English / French / Arabic (Darija is often mistaken for another language)
   ELEVENLABS_API_KEY: opt(), // optional: the assistant's spoken voice (without it the browser's own voices are used)
   ELEVENLABS_VOICE_ID: z.string().default('JBFqnCBsd6RMkjVDRZzb'), // George
   ELEVENLABS_MODEL: z.string().default('eleven_flash_v2_5'), // cheapest, multilingual (English, French, Arabic...)
   ELEVENLABS_BASE_URL: z.string().url().default('https://api.elevenlabs.io'), // only changed in tests
   ASSISTANT_SESSION_HOURS: z.coerce.number().positive().default(24), // a chat is forgotten this long after its first message
+  ASSISTANT_DEBUG_CONTEXT: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'), // dev only: also list every message sent to the model (role, size, first words). Never turn on in production.
   ASSISTANT_HISTORY_MESSAGES: z.coerce.number().int().min(2).default(14), // how many recent messages are sent to the model
 })
 

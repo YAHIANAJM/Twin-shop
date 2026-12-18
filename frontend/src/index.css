@@ -4,20 +4,20 @@
 @theme {
   --font-sans: 'Inter', Arial, sans-serif;
   --color-canvas: #deddd9;
-  --color-shell: #f2f1ef;
+  --color-shell: #f2f2f2;
   --color-surface: #f8f7f7;
   --color-line: #eeedeb;
-  --color-ink: #242424;
+  --color-ink: #2B2B2B;
   --color-muted: #64635f;
-  --color-erp-primary: #7C4DFF;
-  --color-erp-primary-hover: #6A3BEB;
-  --color-erp-primary-soft: #F0EBFF;
+  --color-erp-primary: #2B2B2B;
+  --color-erp-primary-hover: #1A1A1A;
+  --color-erp-primary-soft: #E8E8E8;
   --color-erp-green: #246B59;
   --color-erp-amber: #F0A44B;
-  --color-erp-bg: #F4F6F8;
-  --color-erp-text: #182230;
-  --color-erp-muted: #566375;
-  --color-erp-line: #E5E9EF;
+  --color-erp-bg: #f2f2f2;
+  --color-erp-text: #2B2B2B;
+  --color-erp-muted: #6b6b6b;
+  --color-erp-line: #E6E6E6;
 }
 
 @media print {
@@ -27,6 +27,11 @@
 }
 
 @layer base {
+  /* Arabic: fonts every phone and PC already has, so nothing extra is downloaded. */
+  html:lang(ar) body, html:lang(ar) button, html:lang(ar) input, html:lang(ar) select, html:lang(ar) textarea {
+    font-family: 'Segoe UI', 'Noto Sans Arabic', 'Geeza Pro', Tahoma, Arial, sans-serif;
+  }
+
   html {
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -60,4 +65,34 @@
       transition-duration: 0.01ms !important;
     }
   }
+}
+
+/* Thin charcoal scrollbars (sidebar, tables) */
+nav[aria-label='ERP modules'], .overflow-x-auto { scrollbar-width: thin; scrollbar-color: #2B2B2B transparent; }
+nav[aria-label='ERP modules']::-webkit-scrollbar, .overflow-x-auto::-webkit-scrollbar { width: 4px; height: 4px; }
+nav[aria-label='ERP modules']::-webkit-scrollbar-thumb, .overflow-x-auto::-webkit-scrollbar-thumb { background: #2B2B2B; border-radius: 999px; }
+nav[aria-label='ERP modules']::-webkit-scrollbar-track, .overflow-x-auto::-webkit-scrollbar-track { background: transparent; }
+nav[aria-label='ERP modules']::-webkit-scrollbar-button, .overflow-x-auto::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+
+/* One look for every dropdown in the app (Chrome / Edge style the real menu; other browsers keep the normal one) */
+@supports (appearance: base-select) {
+  select, ::picker(select) { appearance: base-select; }
+  select { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; cursor: pointer; }
+  select::picker-icon {
+    content: ''; flex: none; width: 0.95rem; height: 0.95rem; transition: rotate 0.15s;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%236b6b6b' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 8 5 5 5-5'/%3E%3C/svg%3E") center / contain no-repeat;
+  }
+  select:open::picker-icon { rotate: 180deg; }
+  .lang-select::picker-icon { display: none; }
+  ::picker(select) {
+    box-sizing: border-box; margin-block: 6px; padding: 4px; border: 1px solid var(--color-erp-line); border-radius: 12px;
+    background: #fff; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.12); max-block-size: min(22rem, 60vh);
+  }
+  option {
+    display: flex; align-items: center; gap: 0.5rem; min-block-size: 2.5rem; padding: 0 0.625rem; border-radius: 8px;
+    font-size: 0.875rem; color: var(--color-erp-text); cursor: pointer; transition: background-color 0.12s;
+  }
+  option:hover, option:focus-visible { background: var(--color-erp-bg); outline: none; }
+  option:checked { font-weight: 600; }
+  option::checkmark { order: 1; margin-inline-start: auto; color: var(--color-erp-primary); }
 }

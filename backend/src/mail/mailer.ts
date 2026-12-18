@@ -34,7 +34,7 @@ export function appUrl() {
   return (env.APP_URL ?? env.CORS_ORIGIN).replace(/\/+$/, '')
 }
 
-const BRAND = '#7C4DFF'
+const BRAND = '#2B2B2B'
 
 export async function sendInviteEmail(p: { to: string; name: string; inviter: string; role: string; pages: string[] | null; link: string; expiresAt: Date }) {
   if (!transporter) throw new Error('SMTP is not configured')
@@ -49,15 +49,15 @@ export async function sendInviteEmail(p: { to: string; name: string; inviter: st
     to: p.to,
     subject: `${p.inviter} invited you to Twin Shop`,
     text: `Hello ${p.name},\n\n${p.inviter} invited you to Twin Shop with the role: ${roleText}.\n${everything || p.pages === null || !list.length ? accessText : 'Pages you can open: ' + list.join(', ') + '.'}\n\nOpen your invitation:\n${p.link}\n\nThe link works once and expires on ${until}.\nIf you were not expecting this, ignore this email.\n`,
-    html: `<div style="background:#f4f1fb;padding:24px 12px;font-family:Arial,Helvetica,sans-serif;color:#1c2333">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;margin:auto;border-radius:16px;overflow:hidden;background:#ffffff;border:1px solid #e5e0f5">
-<tr><td bgcolor="${BRAND}" style="background:${BRAND};background-image:linear-gradient(135deg,#7C4DFF,#3F238F);padding:26px 28px;color:#ffffff">
+    html: `<div style="background:#f2f2f2;padding:24px 12px;font-family:Arial,Helvetica,sans-serif;color:#1c2333">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;margin:auto;border-radius:16px;overflow:hidden;background:#ffffff;border:1px solid #e3e3e3">
+<tr><td bgcolor="${BRAND}" style="background:${BRAND};background-image:linear-gradient(135deg,#2B2B2B,#1A1A1A);padding:26px 28px;color:#ffffff">
 <div style="font-size:20px;font-weight:700;letter-spacing:-0.3px;color:#ffffff !important"><font color="#ffffff">Twin Shop</font></div>
 <div style="margin-top:6px;font-size:13px;color:#ffffff !important"><font color="#ffffff">Every process. One platform.</font></div></td></tr>
 <tr><td style="padding:28px">
 <h1 style="margin:0 0 4px;font-size:24px;line-height:30px;color:#1c2333;border-bottom:2px solid #F0A44B;display:inline-block;padding-bottom:4px">Hello ${esc(p.name)}</h1>
 <p style="margin:18px 0 0;font-size:15px;line-height:23px"><strong>${esc(p.inviter)}</strong> invited you to Twin Shop with the role:</p>
-<p style="margin:10px 0 0"><span style="display:inline-block;background:#F0EBFF;color:#5b2fd6;font-weight:700;font-size:14px;padding:6px 14px;border-radius:999px">${esc(roleText)}</span></p>
+<p style="margin:10px 0 0"><span style="display:inline-block;background:#E8E8E8;color:#1A1A1A;font-weight:700;font-size:14px;padding:6px 14px;border-radius:999px">${esc(roleText)}</span></p>
 <p style="margin:22px 0 8px;font-size:13px;font-weight:700;color:#566375;text-transform:uppercase;letter-spacing:.6px">Pages you can open</p>
 ${accessText ? `<p style="margin:0;font-size:14px;color:#1c2333">${esc(accessText)}</p>` : `<table role="presentation" cellpadding="0" cellspacing="0">${checks}</table>`}
 <p style="margin:28px 0 0"><a href="${esc(p.link)}" style="display:inline-block;background:${BRAND};color:#ffffff;text-decoration:none;padding:13px 26px;border-radius:10px;font-weight:700;font-size:15px">Open invitation</a></p>

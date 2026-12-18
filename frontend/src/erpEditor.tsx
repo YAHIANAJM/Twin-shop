@@ -5,7 +5,7 @@ import { Field, Icon, Modal, button, control, flat, primary } from './erpUI'
 const methods = ['Bank transfer', 'Cash', 'Check', 'Card']
 const attendanceStatuses = ['Present', 'Absent', 'Late', 'On Leave']
 const prefixes: Partial<Record<Key, string>> = { clients:'CL',suppliers:'SUP',products:'PR',categories:'CAT',expenses:'EXP',employees:'EMP',users:'USR',attendance:'ATT',payroll:'PRL',movements:'STK' }
-export type EditState = { key: Key; id?: string; party?: string; invoice?: string; date?: string; bulk?: boolean }
+export type EditState = { key: Key; id?: string; party?: string; invoice?: string; links?: string[]; date?: string; bulk?: boolean }
 type Props = { store: Store; edit: EditState; close: () => void; commit: (store: Store, name: string, detail: string) => void }
 export default function Editor({ store, edit, close, commit }: Props) {
   const key = edit.key === 'stock' ? 'movements' : edit.key
@@ -18,7 +18,7 @@ export default function Editor({ store, edit, close, commit }: Props) {
   const [discount, setDiscount] = useState(note?.discount ?? 0)
   const [kind, setKind] = useState<string>(bill?.type ?? (key === 'movements' ? 'Purchase receipt' : 'Sales'))
   const [billId, setBillId] = useState(edit.invoice ?? '')
-  const [ids, setIds] = useState(bill?.links ?? [])
+  const [ids, setIds] = useState(bill?.links ?? edit.links ?? [])
   const [qty, setQty] = useState(1)
   const [error, setError] = useState('')
   const [file, setFile] = useState<File>()
@@ -41,13 +41,13 @@ export default function Editor({ store, edit, close, commit }: Props) {
   const linkedDeliveries = store.deliveries.filter((d) => d.party === party && (!linked(store, d.id) || linked(store, d.id)?.id === bill?.id))
   const linkedTotal = round(store.deliveries.filter((d) => ids.includes(d.id)).reduce((n, d) => n + amount(d), 0))
   const total = amount({id:'',date:'',party,lines,discount,notes:'',confirmed:false})
-  const deliveryId = note?.id ?? next(store.deliveries, 'BL')
-  const title = edit.bulk ? 'Bulk attendance entry' : key === 'deliveries' ? `${note ? 'Edit' : 'Create'} Delivery Note` : key === 'invoices' ? `${bill ? 'Edit' : 'Create'} Invoice` : key === 'payments' ? 'Register Payment' : key === 'movements' ? 'Record Stock Movement' : key === 'attendance' ? (record ? 'Correct Attendance' : 'Register Attendance') : key === 'payroll' ? 'Review Payroll Line' : `${existing ? 'Edit' : 'Add'} ${({clients:'Client',suppliers:'Supplier',products:'Product',categories:'Category',employees:'Employee',expenses:'Expense',users:'User'} as Partial<Record<Key,string>>)[key] ?? 'Record'}`
+  const deliveryId = note?.id ?? next(store.deliveries, 'DEL')
+  const title = edit.bulk ? 'Bulk attendance entry' : key === 'deliveries' ? `${note ? 'Edit' : 'Open a'} Delivery` : key === 'invoices' ? `${bill ? 'Edit' : 'Create'} Invoice` : key === 'payments' ? 'Register Payment' : key === 'movements' ? 'Record Stock Movement' : key === 'attendance' ? (record ? 'Correct Attendance' : 'Register Attendance') : key === 'payroll' ? 'Review Payroll Line' : `${existing ? 'Edit' : 'Add'} ${({clients:'Client',suppliers:'Supplier',products:'Product',categories:'Category',employees:'Employee',expenses:'Expense',users:'User'} as Partial<Record<Key,string>>)[key] ?? 'Record'}`
   const grid = (children: ReactNode) => <div className="grid gap-3 sm:grid-cols-2">{children}</div>
   const changeLine = (index: number, update: Partial<Line>) => setLines((prior) => prior.map((line, i) => i === index ? { ...line, ...update } : line))
   let fields: ReactNode
   if (key === 'deliveries') fields = <>
-    {grid(<>{field('BL reference', <input value={deliveryId} readOnly className={`${control} bg-erp-bg`}/>)}{partySelect(store.clients, 'Client')}{dateInput()}{field('Related sales invoice', <select className={control} value={billId || linked(store, deliveryId)?.id || ''} disabled={!party || !!linked(store, deliveryId)} onChange={(e) => setBillId(e.target.value)}>{option('', 'None')}{store.invoices.filter((b) => b.type === 'Sales' && b.party === party).map((b) => option(b.id,b.id))}</select>)}</>)}
+    {grid(<>{field('Delivery no.', <input value={deliveryId} readOnly className={`${control} bg-erp-bg`}/>)}{partySelect(store.clients, 'Client')}{dateInput()}{field('Related sales invoice', <select className={control} value={billId || linked(store, deliveryId)?.id || ''} disabled={!party || !!linked(store, deliveryId)} onChange={(e) => setBillId(e.target.value)}>{option('', 'None')}{store.invoices.filter((b) => b.type === 'Sales' && b.party === party).map((b) => option(b.id,b.id))}</select>)}</>)}
     <fieldset className="grid gap-2"><legend className="mb-2 text-sm font-semibold">Product lines</legend>
       {lines.map((line, i) => <div key={i} className="grid grid-cols-2 items-end gap-2 rounded-lg border border-erp-line p-2.5 sm:grid-cols-[2fr_1fr_1fr_auto_auto]">
         {field('Product / SKU', <select value={line.product} className={control} required onChange={(e) => {const product = store.products.find((p) => p.id === e.target.value);changeLine(i,{product:e.target.value,price:Number(product?.price ?? 0)})}}>{option('','Select…')}{store.products.filter((p) => p.status === 'Active' || p.id === line.product).map((p) => option(p.id, `${p.sku} · ${p.name}`))}</select>)}
@@ -59,11 +59,11 @@ export default function Editor({ store, edit, close, commit }: Props) {
       <button type="button" className={`${button} w-fit`} onClick={() => setLines((prior) => [...prior,{product:'',qty:1,price:0}])}><Icon name="plus"/>Add product</button>
     </fieldset>
     {grid(<>{field('Discount (%)', <input className={control} type="number" min="0" max="100" step=".01" value={discount} onChange={(e) => setDiscount(Number(e.target.value))}/>)}<div className="rounded-lg bg-erp-bg p-2.5 text-sm">Delivery total <strong className="block text-xl">{cash(total)}</strong></div></>)}
-    {field('Notes', <textarea className={control} name="notes" defaultValue={note?.notes} rows={2}/>)}<p className="text-sm text-erp-muted">Save as draft, then confirm from the delivery details to post stock. This is not proof of payment.</p>
+    {field('Notes', <textarea className={control} name="notes" defaultValue={note?.notes} rows={2}/>)}<p className="text-sm text-erp-muted">The delivery opens now. When the goods are handed over, mark it as delivered from its details: the stock goes out at that moment. This is not proof of payment.</p>
   </>
   else if (key === 'invoices') fields = <>
     {grid(<>{field('Invoice type', <select className={control} value={kind} disabled={!!bill} onChange={(e) => {setKind(e.target.value);setParty('');setIds([])}}>{option('Sales','Sales')}{option('Purchase','Purchase')}</select>)}{partySelect(kind === 'Sales' ? store.clients : store.suppliers, kind === 'Sales' ? 'Client' : 'Supplier')}{dateInput()}{dateInput('due','Due date',bill?.due ?? offset(14))}</>)}
-    {kind === 'Sales' && party && <fieldset className="max-h-44 overflow-auto rounded-lg border border-erp-line p-2.5"><legend className="px-2 text-sm font-semibold">Delivery Notes to link</legend>{linkedDeliveries.map((d) => <label key={d.id} className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={ids.includes(d.id)} onChange={() => setIds((prior) => prior.includes(d.id) ? prior.filter((id) => id !== d.id) : [...prior,d.id])}/>{d.id} · {cash(amount(d))}</label>)}{!linkedDeliveries.length && <p className="p-2 text-sm text-erp-muted">No available delivery notes for this client.</p>}</fieldset>}
+    {kind === 'Sales' && party && <fieldset className="max-h-44 overflow-auto rounded-lg border border-erp-line p-2.5"><legend className="px-2 text-sm font-semibold">Deliveries to link</legend>{linkedDeliveries.map((d) => <label key={d.id} className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={ids.includes(d.id)} onChange={() => setIds((prior) => prior.includes(d.id) ? prior.filter((id) => id !== d.id) : [...prior,d.id])}/>{d.id} · {cash(amount(d))}</label>)}{!linkedDeliveries.length && <p className="p-2 text-sm text-erp-muted">No available delivery notes for this client.</p>}</fieldset>}
     {ids.length ? <p className="text-sm">Invoice total: <strong>{cash(linkedTotal)}</strong></p> : number('total','Invoice total',bill?.total ?? '',0.01)}
     {attachment('Scanned invoice (optional)')}
   </>
@@ -71,7 +71,8 @@ export default function Editor({ store, edit, close, commit }: Props) {
     {field('Allocate to invoice', <select required value={billId} className={control} onChange={(e) => setBillId(e.target.value)}>{option('','Select an open invoice')}{store.invoices.filter((b) => remaining(store,b) > 0).map((b) => option(b.id,`${b.id} · ${nameOf(store,b.party)} · ${cash(remaining(store,b))} due`))}</select>)}
     {validBill && <div className="rounded-lg bg-erp-bg p-3 text-sm"><strong>{nameOf(store,validBill.party)}</strong> · {validBill.type} invoice · Outstanding: {cash(remaining(store,validBill))}</div>}
     {grid(<>{dateInput()}{number('total','Payment amount','',0.01)}{select('method','Payment method',methods)}{text('reference','Reference number')}</>)}
-    {related('delivery','Related Delivery Note',store.deliveries.filter((d) => validBill?.links.includes(d.id)).map((d) => ({id:d.id,name:d.id})),true)}
+    {related('delivery','Related Delivery',store.deliveries.filter((d) => validBill?.links.includes(d.id)).map((d) => ({id:d.id,name:d.id})),true)}
+    {attachment('Proof of payment: cash receipt, check photo or card slip (optional)')}
     {field('Notes', <textarea name="notes" className={control} rows={2}/>)}
   </>
   else if (key === 'movements') fields = <>
@@ -82,7 +83,7 @@ export default function Editor({ store, edit, close, commit }: Props) {
   else if (key === 'clients' || key === 'suppliers') fields = <>{text('name','Company name',true)}{grid(<>{text('contact','Contact person',true)}{text('phone','Phone',false,'tel')}{text('email','Email',false,'email')}{select('status','Status',['Active','Inactive'])}</>)}{text('address','Address')}</>
   else if (key === 'products') fields = <>{grid(<>{text('name','Product name',true)}{text('sku','SKU',true)}{related('category','Category',store.categories)}{related('supplier','Supplier',store.suppliers,true)}{number('cost','Purchase price')}{number('price','Selling price')}{select('unit','Unit',['Piece','Meter','Roll','Box','Kilogram'])}{select('status','Status',['Active','Inactive'])}{number('minimum','Minimum stock',old('minimum') || 0,0,'1')}{number('reserved','Reserved stock',old('reserved') || 0,0,'1')}</>)}{text('description','Description')}{attachment('Product image (optional)','image/*')}{preview && <img src={preview} alt="Selected product image" className="size-20 rounded-lg object-cover" onError={(e) => {e.currentTarget.hidden = true}}/>}</>
   else if (key === 'expenses') fields = <>{text('description','Description',true)}{grid(<>{select('category','Category',expenseCategories)}{number('total','Amount',old('total'),0.01)}{dateInput()}{select('method','Payment method',methods)}{select('status','Payment status',['Paid','Unpaid'])}</>)}{attachment('Receipt attachment (optional)')}</>
-  else if (key === 'employees') fields = <>{text('name','Full name',true)}{grid(<>{text('email','Email',true,'email')}{text('phone','Phone',false,'tel')}{text('position','Position',true)}{text('department','Department',true)}{dateInput('date','Employment date')}{number('rate','Salary per day (USD)')}{select('method','Pay method',methods)}{select('status','Status',['Active','Inactive'])}</>)}{attachment('Employee document (optional)')}</>
+  else if (key === 'employees') fields = <>{text('name','Full name',true)}{grid(<>{text('cin','CIN (national ID card)',true)}{text('phone','Phone',false,'tel')}{text('position','Position',true)}{text('department','Department',true)}{dateInput('date','Employment date')}{number('rate','Salary per day (USD)')}{select('status','Status',['Active','Inactive'])}</>)}{attachment('Employee document (optional)')}</>
   else if (key === 'attendance') fields = <>
     {edit.bulk ? <fieldset className="grid gap-0.5"><legend className="text-sm font-semibold">Employees</legend>{store.employees.filter((e) => e.status === 'Active').map((e) => <label key={e.id} className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" name="employees" className="size-4" value={e.id}/>{e.name}</label>)}</fieldset> : related('employee','Employee',store.employees,false,old('employee') || edit.party)}
     {grid(<>{dateInput()}{select('status','Attendance status',attendanceStatuses)}{number('overtime','Overtime hours',old('overtime') || 0)}{select('approval','Approval status',['Pending','Approved'])}</>)}
@@ -103,7 +104,7 @@ export default function Editor({ store, edit, close, commit }: Props) {
       if (!store.clients.some((c) => c.id === party) || lines.some((l) => !l.product || l.qty < 1)) return fail('Select a client and valid products.')
       const invoice = linked(store, deliveryId) ?? validBill
       if (invoice && (invoice.party !== party || invoice.type !== 'Sales')) return fail('The invoice must belong to this client.')
-      if (note?.confirmed) return fail('Confirmed deliveries cannot be edited.')
+      if (note?.confirmed) return fail('Delivered deliveries cannot be edited.')
       if (invoice && paidDeliveryChanges(invoice, store, deliveryId, total)) return fail('This change would reduce the invoice below the payments already allocated.')
       const d = {id:deliveryId,party,lines,discount,date:str('date'),notes:str('notes'),confirmed:false}
       commit({...store,deliveries: note ? store.deliveries.map((x) => x.id === d.id ? d : x) : [d,...store.deliveries],
@@ -119,8 +120,8 @@ export default function Editor({ store, edit, close, commit }: Props) {
     } else if (key === 'payments') {
       const value = round(num('total')), delivery = str('delivery')
       if (!validBill || value <= 0 || value > remaining(store,validBill)) return fail('Payment must be greater than zero and no more than the invoice balance.')
-      if (delivery && !validBill.links.includes(delivery)) return fail('The delivery note must be linked to this invoice.')
-      const payment = {id:next(store.payments,'PAY'),invoice:validBill.id,date:str('date'),total:value,method:str('method'),reference:str('reference'),notes:str('notes'),delivery:delivery || undefined}
+      if (delivery && !validBill.links.includes(delivery)) return fail('The delivery must be linked to this invoice.')
+      const payment = {id:next(store.payments,'PAY'),invoice:validBill.id,date:str('date'),total:value,method:str('method'),reference:str('reference'),notes:str('notes'),delivery:delivery || undefined,...(file ? {file:file.name,fileUrl:fileLink()} : {})}
       commit({...store,payments:[payment,...store.payments]},'Payment registered',`${payment.id} · ${validBill.id}`)
     } else if (key === 'movements') {
       const product = str('product'), b = store.invoices.find((x) => x.id === str('invoice') && x.type === 'Purchase'), out = ['Stock out','Adjustment out'].includes(kind)
@@ -162,7 +163,7 @@ export default function Editor({ store, edit, close, commit }: Props) {
   }
   return <Modal title={title} close={close}><form onSubmit={submit} className="grid gap-3.5">{fields}
     {error && <p role="alert" className="rounded-lg bg-[#fcebed] p-3 text-sm font-medium text-[#903546]">{error}</p>}
-    <div className="flex flex-wrap justify-end gap-2 border-t border-erp-line pt-3"><button type="button" onClick={close} className={button}>Cancel</button><button type="submit" className={primary}><Icon name="check"/>{key === 'deliveries' ? 'Save draft' : 'Save record'}</button></div>
+    <div className="flex flex-wrap justify-end gap-2 border-t border-erp-line pt-3"><button type="button" onClick={close} className={button}>Cancel</button><button type="submit" className={primary}><Icon name="check"/>{key === 'deliveries' ? 'Open delivery' : 'Save record'}</button></div>
   </form></Modal>
 }
 

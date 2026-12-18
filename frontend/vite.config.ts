@@ -9,7 +9,8 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
   const apiUrl = env.API_URL || 'http://localhost:4000'
   return {
-    plugins: [react(), tailwindcss()],
+    // jsxImportSource: every text a component displays goes through the language dictionary (src/i18n) before it is drawn.
+    plugins: [react({ jsxImportSource: '/src/i18n' }), tailwindcss()],
     resolve: { alias: { '@': path.resolve(__dirname, './src') } },
     server: {
       port: 5173,

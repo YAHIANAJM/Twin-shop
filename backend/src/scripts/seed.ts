@@ -8,7 +8,7 @@ import { pool } from '../db/pool'
 const DIRECTOR = { fullName: 'Alex Morgan', email: 'alex@twinshop.com' }
 
 // Pages an assistant can open by default (the Director can change this later). Users & Permissions and Settings stay Director-only.
-const ASSISTANT_PAGES = ['Dashboard', 'Clients', 'Suppliers', 'Products', 'Invoices', 'Stock Overview', 'Expenses', 'Payments', 'Financial Reports', 'Employees', 'Attendance', 'Weekly Payroll']
+const ASSISTANT_PAGES = ['Dashboard', 'Clients', 'Suppliers', 'Products', 'Deliveries', 'Invoices', 'Stock Overview', 'Expenses', 'Payments', 'Financial Reports', 'Employees', 'Attendance', 'Weekly Payroll']
 
 function randomPassword(length = 16) {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789'

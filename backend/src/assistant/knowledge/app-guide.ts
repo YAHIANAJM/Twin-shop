@@ -17,6 +17,7 @@ export const APP_GUIDE: GuidePage[] = [
   { section: 'Business Management', page: 'Clients', about: 'Client directory: contacts, what they ordered, balances.' },
   { section: 'Business Management', page: 'Suppliers', about: 'Who supplies our materials: contacts and balances.' },
   { section: 'Business Management', page: 'Products', about: 'Product catalog: designs, samples, recipes, prices and stock.' },
+  { section: 'Business Management', page: 'Deliveries', about: 'Opening a delivery for a client: products and quantities, marked delivered (stock goes out then), then the invoice and its payments.' },
   { section: 'Business Management', page: 'Invoices', about: 'Sales invoices to clients and their payment status.' },
   { section: 'Inventory', page: 'Stock Overview', about: 'Current stock of materials and products, low-stock alerts.' },
   { section: 'Financial Management', page: 'Expenses', about: 'Running costs: rent, electricity, transport...' },

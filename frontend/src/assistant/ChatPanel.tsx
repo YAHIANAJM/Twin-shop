@@ -25,11 +25,11 @@ function ToolStep({ t }: { t: Tool }) {
   const line = argsLine(t.args)
   return (
     <div className="rounded-lg border border-erp-line bg-white text-xs">
-      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex w-full min-w-0 items-center gap-2 px-2.5 py-2 text-left">
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex w-full min-w-0 items-center gap-2 px-2.5 py-2 text-start">
         <span role="img" aria-label={dotLabel[t.status]} className={`size-2.5 shrink-0 rounded-full ${dot[t.status]}`} />
         <span className="shrink-0 font-semibold text-erp-text">{t.title}</span>
         {line && <span className="min-w-0 truncate text-erp-primary">{line}</span>}
-        <span className="ml-auto flex shrink-0 items-center gap-1.5 whitespace-nowrap text-erp-muted">
+        <span className="ms-auto flex shrink-0 items-center gap-1.5 whitespace-nowrap text-erp-muted">
           {t.status === 'running' ? 'running…' : <>{t.summary}{t.ms != null && <span> · {t.ms} ms</span>}</>}
           <svg viewBox="0 0 20 20" className={`size-3.5 transition-transform ${open ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m5 8 5 5 5-5" /></svg>
         </span>
@@ -204,12 +204,12 @@ export default function ChatPanel({ onClose, onMood }: { onClose: () => void; on
 
   return (
     // On a wide screen the orb stands alone to the left of the chat box; on a phone there is no room, so it stays in the header.
-    <div className="pointer-events-none fixed inset-x-2 bottom-2 z-30 flex items-start gap-2 sm:inset-x-auto sm:right-4 sm:bottom-4 print:hidden">
+    <div className="pointer-events-none fixed inset-x-2 bottom-2 z-30 flex items-start gap-2 sm:inset-x-auto sm:end-4 sm:bottom-4 print:hidden">
     <section role="dialog" aria-label="Twin Assistant chat" className="pointer-events-auto flex h-[min(34rem,calc(100dvh-1rem))] w-full flex-col overflow-hidden rounded-xl border border-erp-line bg-white shadow-2xl sm:h-[min(38rem,calc(100dvh-2rem))] sm:w-[25rem]">
-      <header className="flex items-center gap-2 border-b border-erp-line bg-erp-primary-soft py-1 pr-2 pl-3 sm:py-2 max-sm:pl-2">
+      <header className="flex items-center gap-2 border-b border-erp-line bg-erp-primary-soft py-1 pe-2 ps-3 sm:py-2 max-sm:ps-2">
         <Orb mood={mood} size={64} className="shrink-0 sm:hidden" />
         <div className="min-w-0"><h2 className="text-sm font-semibold text-erp-text">Twin Assistant</h2><p className="flex items-center gap-1 text-xs text-erp-muted"><span className="size-1.5 rounded-full bg-emerald-500" />Online</p></div>
-        <span className="ml-auto" />
+        <span className="ms-auto" />
         {canSpeak() && (
           <button type="button" onClick={toggleSpeak} aria-pressed={speakOn} title={speakOn ? 'Speaking answers: on' : 'Speak answers aloud'} aria-label="Speak answers aloud" className={iconBtn + (speakOn ? ' bg-erp-primary-soft text-erp-primary' : '')}>
             <svg viewBox="0 0 20 20" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 8v4h3l4 3.5v-11L6 8H3Z" />{speakOn ? <path d="M13 7.5a3.5 3.5 0 0 1 0 5M15.5 5a7 7 0 0 1 0 10" /> : <path d="m13.5 8 4 4m0-4-4 4" />}</svg>
@@ -233,8 +233,8 @@ export default function ChatPanel({ onClose, onMood }: { onClose: () => void; on
           </div>
         )}
         {items.map((it, i) =>
-          it.kind === 'user' ? <div key={i} className="ml-8 rounded-2xl rounded-br-sm bg-erp-primary px-3 py-2 text-sm text-white">{it.text}</div>
-          : it.kind === 'assistant' ? <div key={i} className="mr-8 rounded-2xl rounded-bl-sm bg-white px-3 py-2 text-sm text-erp-text shadow-sm"><Answer text={it.text} /></div>
+          it.kind === 'user' ? <div key={i} className="ms-8 rounded-2xl rounded-br-sm bg-erp-primary px-3 py-2 text-sm text-white">{it.text}</div>
+          : it.kind === 'assistant' ? <div key={i} className="me-8 rounded-2xl rounded-bl-sm bg-white px-3 py-2 text-sm text-erp-text shadow-sm"><Answer text={it.text} /></div>
           : it.kind === 'card' ? <Abilities key={i} card={it.card} busy={busy} onAsk={(t) => void send(t)} />
           : it.kind === 'error' ? <div key={i} role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">{it.text}</div>
           : <ToolStep key={it.id} t={it} />)}
