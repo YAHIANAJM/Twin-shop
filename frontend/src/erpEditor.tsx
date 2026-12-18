@@ -163,7 +163,7 @@ export default function Editor({ store, edit, close, commit }: Props) {
   }
   return <Modal title={title} close={close}><form onSubmit={submit} className="grid gap-3.5">{fields}
     {error && <p role="alert" className="rounded-lg bg-[#fcebed] p-3 text-sm font-medium text-[#903546]">{error}</p>}
-    <div className="flex flex-wrap justify-end gap-2 border-t border-erp-line pt-3"><button type="button" onClick={close} className={button}>Cancel</button><button type="submit" className={primary}><Icon name="check"/>{key === 'deliveries' ? 'Open delivery' : 'Save record'}</button></div>
+    <div className="flex flex-wrap justify-end gap-2"><button type="button" onClick={close} className={button}>Cancel</button><button type="submit" className={primary}><Icon name="check"/>{key === 'deliveries' ? 'Open delivery' : 'Save record'}</button></div>
   </form></Modal>
 }
 

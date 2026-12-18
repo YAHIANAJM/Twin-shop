@@ -1,0 +1,66 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { api } from './auth/AuthContext'
+import type { Entry } from './erpData'
+
+// Clients, Suppliers and Employees come from the real API (database), one page at a time. `id` is the code (CL-001, SUP-001, EMP-001), the same id the other pages use.
+export type PersonKind = 'clients' | 'suppliers' | 'employees' | 'products'
+export type PersonRow = Entry & { id: string; name: string; status: string; avatarSeed?: string | null; avatarImage?: string | null; version?: number }
+type Page = { items: PersonRow[]; total: number; page: number; pageSize: number; pages: number }
+
+export const listPeople = (kind: PersonKind, p: { page: number; pageSize: number; q: string; status: string }) =>
+  api<Page>(`/api/${kind}?${new URLSearchParams({ page: String(p.page), pageSize: String(p.pageSize), q: p.q, status: p.status })}`)
+export const lookupPeople = (kind: PersonKind) => api<{ items: PersonRow[] }>(`/api/${kind}/lookup`).then((r) => r.items)
+export const fetchPerson = (kind: PersonKind, id: string) => listPeople(kind, { page: 1, pageSize: 1, q: id, status: '' }).then((r) => r.items.find((c) => c.id === id))
+export const createPerson = (kind: PersonKind, input: Record<string, unknown>) => api<{ row: PersonRow }>(`/api/${kind}`, { method: 'POST', body: JSON.stringify(input) }).then((r) => r.row)
+export const updatePerson = (kind: PersonKind, id: string, input: Record<string, unknown>) => api<{ row: PersonRow }>(`/api/${kind}/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(input) }).then((r) => r.row)
+
+/** A product is assigned to exactly these suppliers (an empty list = none). */
+export const assignSuppliers = (productId: string, suppliers: string[]) => api<{ row: PersonRow }>(`/api/products/${encodeURIComponent(productId)}/suppliers`, { method: 'PUT', body: JSON.stringify({ suppliers }) }).then((r) => r.row)
+
+/** Full rows (with a version) win over the short rows of the lookup. */
+export function mergeRows(current: Entry[], incoming: PersonRow[]): Entry[] {
+  const byId = new Map(current.map((c) => [c.id, c]))
+  for (const c of incoming) if (c.version != null || !byId.has(c.id)) byId.set(c.id, c)
+  return [...byId.values()]
+}
+
+/** One list page: current page, search and status filter. Search is sent to the server after a short pause. */
+export function usePeopleList(kind: PersonKind, enabled: boolean, onLoaded: (rows: PersonRow[]) => void) {
+  const [page, setPage] = useState(1)
+  const [size, setSize] = useState(8)
+  const [q, setQ] = useState('')
+  const [status, setStatus] = useState('')
+  const [data, setData] = useState<Page>({ items: [], total: 0, page: 1, pageSize: 8, pages: 1 })
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  const [tick, setTick] = useState(0)
+  const timer = useRef<number>(undefined)
+  const lastQ = useRef('')
+  const loaded = useRef(onLoaded)
+  loaded.current = onLoaded
+
+  useEffect(() => {
+    if (!enabled) return
+    let stale = false
+    const run = () => {
+      setLoading(true)
+      listPeople(kind, { page, pageSize: size, q, status })
+        .then((d) => { if (stale) return; setData(d); setError(''); if (d.page !== page) setPage(d.page); loaded.current(d.items) })
+        .catch((e: Error) => { if (!stale) setError(e.message) })
+        .finally(() => { if (!stale) setLoading(false) })
+    }
+    const typing = q !== lastQ.current // typing: wait a moment; paging / filter: go now
+    lastQ.current = q
+    timer.current = window.setTimeout(run, typing ? 250 : 0)
+    return () => { stale = true; window.clearTimeout(timer.current) }
+  }, [kind, enabled, page, size, q, status, tick])
+
+  return {
+    ...data, loading, error, size, q, status,
+    reload: useCallback(() => setTick((n) => n + 1), []),
+    onPage: setPage,
+    onSize: (n: number) => { setSize(n); setPage(1) },
+    onQuery: (v: string) => { setQ(v.trim()); setPage(1) },
+    onFilter: (v: string) => { setStatus(v); setPage(1) },
+  }
+}

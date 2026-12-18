@@ -31,8 +31,8 @@ export const searchProducts: Tool<{ query?: string; low_stock_only?: boolean; wi
                        from product_materials pm join materials m on m.id = pm.material_id where pm.product_id = p.id), '[]') as recipe`
       : ''
     const { rows } = await query(
-      `select p.code, p.sku, p.name, c.name as category, cl.company_name as requested_by_client, p.stage, p.unit,
-              p.stock_qty::float8 as stock, p.min_stock::float8 as min_stock, p.selling_price::float8 as selling_price, p.status${recipe}
+      `select p.code, p.sku, p.name, coalesce(p.category_text, c.name) as category, cl.company_name as requested_by_client, p.stage, p.unit,
+              p.stock_qty::float8 as stock, p.min_stock::float8 as min_stock, p.selling_price::float8 as unit_price, p.status${recipe}
          from products p
          left join categories c on c.id = p.category_id
          left join clients cl on cl.id = p.client_id

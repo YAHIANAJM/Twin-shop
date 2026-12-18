@@ -4,6 +4,9 @@ import express from 'express'
 import helmet from 'helmet'
 import { assistantRouter } from './assistant/routes'
 import { authRouter } from './auth/routes'
+import { employeesRouter } from './people/employees'
+import { clientsRouter, suppliersRouter } from './people/parties'
+import { productsRouter } from './people/products'
 import { usersRouter } from './users/routes'
 import { env } from './config/env'
 import { query } from './db/pool'
@@ -25,6 +28,8 @@ app.use((req, res, next) => {
 })
 app.use(helmet())
 app.use(cors({ origin: env.CORS_ORIGIN, credentials: true })) // credentials: lets the browser send the refresh cookie
+// clients, suppliers, employees and products may carry a small uploaded picture
+for (const path of ['/api/clients', '/api/suppliers', '/api/employees', '/api/products']) app.use(path, express.json({ limit: '200kb' }))
 app.use(express.json())
 app.use(cookieParser())
 
@@ -39,6 +44,10 @@ app.get('/api/health', async (_req, res) => {
 
 app.use('/api/auth', authRouter)
 app.use('/api/users', usersRouter)
+app.use('/api/clients', clientsRouter)
+app.use('/api/suppliers', suppliersRouter)
+app.use('/api/employees', employeesRouter)
+app.use('/api/products', productsRouter)
 app.use('/api/assistant', assistantRouter)
 
 

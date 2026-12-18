@@ -35,19 +35,19 @@ const CSS = `
 .po-shadow {
   position: absolute; left: 50%; bottom: 30px; width: 250px; height: 40px; margin-left: -125px;
   border-radius: 50%; filter: blur(16px); animation: po-shade 4.6s ease-in-out infinite;
-  background: radial-gradient(closest-side, rgba(90,120,255,.6), rgba(120,90,255,.2) 60%, transparent);
+  background: radial-gradient(closest-side, rgba(0,0,0,.45), rgba(0,0,0,.15) 60%, transparent);
 }
 @keyframes po-bob   { 0%,100% { transform: translateY(10px) rotate(-2deg); } 50% { transform: translateY(-18px) rotate(2deg); } }
 @keyframes po-shade { 0%,100% { transform: scale(1); opacity: .9; } 50% { transform: scale(.72); opacity: .5; } }
 
 .po-sphere {
   position: absolute; inset: 0; border-radius: 50%; overflow: hidden;
-  background: radial-gradient(circle at 50% 50%, #02030a 52%, #0d1536 82%, #2a2a6a 100%);
-  box-shadow: inset 0 0 0 1.5px rgba(120,150,255,.38), inset 0 0 44px rgba(110,100,255,.4), 0 0 70px rgba(90,110,255,.24);
+  background: radial-gradient(circle at 50% 50%, #2B2B2B 52%, #242424 82%, #1A1A1A 100%);
+  box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.14), inset 0 0 44px rgba(0,0,0,.35), 0 0 70px rgba(0,0,0,.18);
 }
 .po-rim {
   position: absolute; inset: 0; border-radius: 50%; z-index: 4; pointer-events: none;
-  background: radial-gradient(circle at 30% 14%, rgba(150,180,255,.28), transparent 26%);
+  background: radial-gradient(circle at 30% 14%, rgba(255,255,255,.18), transparent 26%);
 }
 .po-face { position: absolute; inset: 0; z-index: 2; }
 .po-face.po-looking { animation: po-look ${LOOK_MS}ms 1; }

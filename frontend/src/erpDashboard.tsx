@@ -15,7 +15,7 @@ export function useRange(initial: Range = 'This Month') {
 }
 export function RangePicker({ state, withAll = false }: { state: ReturnType<typeof useRange>; withAll?: boolean }) {
   return <div className="flex flex-wrap items-center gap-2">
-    {state.range === 'Custom Range' && <><input aria-label="Start date" type="date" className={`${control} w-auto`} value={state.start} onChange={(e) => setStateDate(e.target.value, state.setStart)}/><input aria-label="End date" type="date" min={state.start} className={`${control} w-auto`} value={state.end} onChange={(e) => setStateDate(e.target.value, state.setEnd)}/></>}
+    {state.range === 'Custom Range' && <><input aria-label="Start date" type="date" className={`${control} !w-auto`} value={state.start} onChange={(e) => setStateDate(e.target.value, state.setStart)}/><input aria-label="End date" type="date" min={state.start} className={`${control} !w-auto`} value={state.end} onChange={(e) => setStateDate(e.target.value, state.setEnd)}/></>}
     <label className={`${button} gap-1.5`}><Icon name="calendar"/><select aria-label="Date range" value={state.range} onChange={(e) => state.setRange(e.target.value as Range)} className="bg-transparent">{ranges.filter((r) => withAll || r !== 'All Time').map((range) => <option key={range}>{range}</option>)}</select></label>
   </div>
 }
@@ -61,7 +61,7 @@ export function Dashboard({ store, userName, go, create, open, actions }: { stor
     ['Total Clients', store.clients.length, 'users', 'Clients', 'Client directory', 'bg-[#E8E8E8] text-erp-primary'],
     ['Total Suppliers', store.suppliers.length, 'truck', 'Suppliers', 'Supplier directory', 'bg-[#e8f3ef] text-erp-green'],
     ['Total Products', store.products.length, 'box', 'Products', 'Product catalog', 'bg-[#fff2e3] text-[#83511b]'],
-    ['Total Stock Value', cash(store.products.reduce((n, p) => n + stock(store, p.id) * Number(p.cost), 0)), 'layers', 'Stock Overview', 'At purchase cost', 'bg-[#E8E8E8] text-erp-primary'],
+    ['Total Stock Value', cash(store.products.reduce((n, p) => n + stock(store, p.id) * Number(p.price), 0)), 'layers', 'Stock Overview', 'At unit price', 'bg-[#E8E8E8] text-erp-primary'],
     ['Total Revenue', cash(sales.filter((b) => state.includes(b.date)).reduce((n, b) => n + b.total, 0)), 'chart', 'Invoices', 'Sales invoices in range', 'bg-[#e8f3ef] text-erp-green'],
     ['Total Expenses', cash(expenses.reduce((n, e) => n + Number(e.total), 0)), 'wallet', 'Expenses', 'Operating expenses in range', 'bg-[#fff2e3] text-[#83511b]'],
     ['Outstanding Client Balances', cash(balance(sales)), 'invoice', 'Payments', 'Across open sales invoices', 'bg-[#E8E8E8] text-erp-primary'],

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
-import { avatarFor } from './avatar'
-import { Badge, Icon, control } from './erpUI'
+import { personPicture } from './avatar'
+import { Badge, Icon, Pager, control, type ServerPaging } from './erpUI'
 import { cash, type Entry } from './erpData'
 
 // Cards for Clients, Suppliers and Employees (the list is the normal Table). The picture is drawn on the device by the
@@ -21,12 +21,12 @@ function Card({ kind, r, open }: { kind: PeopleKind; r: Entry; open: (id: string
   const name = String(r.name ?? r.id)
   const line = subtitle(kind, r)
   const act = 'grid min-h-11 flex-1 place-items-center text-erp-muted transition-colors hover:bg-white hover:text-erp-text focus-visible:outline-offset-[-4px]'
-  return <article aria-label={name} className="relative isolate grid w-full grid-rows-[96px_auto_auto_44px] overflow-hidden rounded-[28px] border border-white/70 bg-[#fafafa] shadow-[0_30px_38px_-17px_#00000020,0_8px_16px_-10px_#00000014] ring-1 ring-black/[.04]">
+  return <article aria-label={name} className="relative isolate grid w-full grid-rows-[124px_auto_auto_44px] overflow-hidden rounded-[28px] border border-white/70 bg-[#fafafa] shadow-[0_30px_38px_-17px_#00000020,0_8px_16px_-10px_#00000014] ring-1 ring-black/[.04]">
     <div className="mx-[5px] mt-[5px] overflow-hidden rounded-[23px] bg-[radial-gradient(ellipse_at_47%_40%,#f7f8f7_0%,#dcdcdc_45%,#b9b9b9_95%)]">
       <img src={`${import.meta.env.BASE_URL}cloud-cover.webp`} alt="" className="size-full object-cover grayscale" width="407" height="209" onError={(e) => { e.currentTarget.hidden = true }}/>
     </div>
     <div className="relative z-10 -mt-11 flex flex-col items-center px-4 text-center">
-      <img src={avatarFor(String(r.contact || name))} alt="" width="88" height="88" className="size-[88px] rounded-full border-[3px] border-[#fcfcfc] bg-[#e3e3e3] object-cover shadow-sm"/>
+      <img src={personPicture(r, kind)} alt="" width="88" height="88" className="size-[88px] rounded-full border-[3px] border-[#fcfcfc] bg-[#e3e3e3] object-cover shadow-sm"/>
       <h2 className="mt-2.5 max-w-full truncate text-[19px] leading-6 font-semibold tracking-[-0.04em]">{name}</h2>
       <p className="mt-1 min-h-9 max-w-[220px] whitespace-pre-line text-sm leading-[18px] tracking-[-0.02em] text-erp-muted">{line}</p>
     </div>
@@ -44,12 +44,23 @@ function Card({ kind, r, open }: { kind: PeopleKind; r: Entry; open: (id: string
   </article>
 }
 
-export default function PeopleCards({ kind, name, rows, open }: { kind: PeopleKind; name: string; rows: Entry[]; open: (id: string) => void }) {
-  const [query, setQuery] = useState('')
-  const shown = useMemo(() => { const q = query.trim().toLowerCase(); return q ? rows.filter((r) => Object.values(r).some((v) => String(v ?? '').toLowerCase().includes(q))) : rows }, [rows, query])
-  return <section aria-label={name} className="grid gap-4">
-    <label className="relative max-w-64"><Icon name="search" className="absolute top-3 start-3 size-4 text-erp-muted"/><input aria-label={`Search ${name}`} placeholder={`Search ${name.toLowerCase()}…`} className={`${control} ps-9`} value={query} onChange={(e) => setQuery(e.target.value)}/></label>
+export default function PeopleCards({ kind, name, rows, open, server }: { kind: PeopleKind; name: string; rows: Entry[]; open: (id: string) => void; server?: ServerPaging }) {
+  const [query, setQuery] = useState(server?.query ?? '')
+  const [page, setPage] = useState(1)
+  const [size, setSize] = useState(8)
+  // server: the rows are already the right page (search, status and paging happen on the server); otherwise everything is done here.
+  const found = useMemo(() => { const q = query.trim().toLowerCase(); return q && !server ? rows.filter((r) => Object.values(r).some((v) => String(v ?? '').toLowerCase().includes(q))) : rows }, [rows, query, server])
+  const total = server ? server.total : found.length
+  const pageSize = server ? server.size : size
+  const active = Math.min(server ? server.page : page, Math.max(1, Math.ceil(total / pageSize)))
+  const shown = server ? found : found.slice((active - 1) * pageSize, active * pageSize)
+  return <section aria-label={name} aria-busy={server?.loading} className={`grid gap-4 ${server?.loading ? 'opacity-70' : ''}`}>
+    <div className="flex flex-wrap items-center gap-2">
+      <label className="relative min-w-0 grow sm:max-w-64"><Icon name="search" className="absolute top-3 start-3 size-4 text-erp-muted"/><input aria-label={`Search ${name}`} placeholder={`Search ${name.toLowerCase()}…`} className={`${control} ps-9`} value={query} onChange={(e) => { setQuery(e.target.value); setPage(1); server?.onQuery(e.target.value) }}/></label>
+      {server && <select aria-label={`Filter ${name}`} className={`${control} !w-auto max-w-full`} defaultValue={server.filter} onChange={(e) => server.onFilter(e.target.value)}><option value="">All status</option>{server.choices.map((c) => <option key={c}>{c}</option>)}</select>}
+    </div>
     {shown.length ? <div className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-x-5 gap-y-6">{shown.map((r) => <Card key={r.id} kind={kind} r={r} open={open}/>)}</div>
       : <p className="rounded-2xl border border-erp-line px-4 py-10 text-center text-sm text-erp-muted">No matching {name.toLowerCase()}.</p>}
+    <div className="border-t border-erp-line"><Pager total={total} page={active} size={pageSize} onPage={(n) => (server ? server.onPage(n) : setPage(n))} onSize={(n) => { if (server) server.onSize(n); else { setSize(n); setPage(1) } }}/></div>
   </section>
 }

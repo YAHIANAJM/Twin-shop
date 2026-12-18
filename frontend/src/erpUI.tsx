@@ -1,4 +1,4 @@
-import { avatarFor } from './avatar'
+import { personPicture } from './avatar'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { cash, pretty, type Entry } from './erpData'
 
@@ -9,6 +9,10 @@ const icons: Record<string, ReactNode> = {
   box: <><path d="m12 2.5 9 5v9l-9 5-9-5v-9Zm-9 5 9 5 9-5m-9 5v9M7.5 5l9 5"/></>,
   doc: <><path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6"/></>,
   phone: <path d="M5 3.5h3.5l1.8 4.5-2.2 1.4a11 11 0 0 0 5.5 5.5l1.4-2.2 4.5 1.8V18a2.5 2.5 0 0 1-2.5 2.5A15.5 15.5 0 0 1 2.5 6 2.5 2.5 0 0 1 5 3.5Z"/>,
+  eye: <><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></>,
+  edit: <><path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-3-3L5 17v3Z"/><path d="m14.5 7.5 3 3"/></>,
+  refresh: <><path d="M20 11a8 8 0 0 0-14.3-4.5L4 8.5"/><path d="M4 4v4.5h4.5"/><path d="M4 13a8 8 0 0 0 14.3 4.5L20 15.5"/><path d="M20 20v-4.5h-4.5"/></>,
+  upload: <><path d="M12 15V4"/><path d="m7.5 8.5 4.5-4.5 4.5 4.5"/><path d="M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15"/></>,
   mail: <><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m3.5 7 8.5 6 8.5-6"/></>,
   list: <path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>,
   cards: <><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></>,
@@ -48,37 +52,68 @@ export function Badge({ value }: { value: string }) {
   return <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-1 text-xs font-semibold ${color}`}><span className="size-1.5 rounded-full bg-current"/>{value}</span>
 }
 
+/** The page switcher at the bottom right of every list: "8 / page", previous, 1 / 3, next. The same one is used under the cards. */
+export function Pager({ total, page, size, onPage, onSize }: { total: number; page: number; size: number; onPage: (n: number) => void; onSize: (n: number) => void }) {
+  const pages = Math.max(1, Math.ceil(total / size))
+  const active = Math.min(page, pages)
+  return <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 text-sm text-erp-muted"><span>{total} {total === 1 ? 'record' : 'records'}</span><div className="flex items-center gap-1"><select aria-label="Rows per page" className={`${control} !w-auto`} value={size} onChange={(e) => onSize(Number(e.target.value))}>{[8, 15, 25].map((n) => <option key={n} value={n}>{n} / page</option>)}</select><button type="button" className={flat} aria-label="Previous page" disabled={active === 1} onClick={() => onPage(active - 1)}><Icon name="left"/></button><span className="whitespace-nowrap" dir="ltr">{active} / {pages}</span><button type="button" className={flat} aria-label="Next page" disabled={active === pages} onClick={() => onPage(active + 1)}><Icon name="right"/></button></div></div>
+}
+/** A list whose pages, search and filter are done by the server (Clients): the Table only shows what it is given. */
+export type ServerPaging = { query: string; filter: string; total: number; page: number; size: number; choices: string[]; loading?: boolean; onPage: (n: number) => void; onSize: (n: number) => void; onQuery: (q: string) => void; onFilter: (v: string) => void }
+
+/** The "..." button of a row: a small menu (view, edit, assign ...). It is placed with fixed coordinates so the scrolling table never clips it. */
+export function RowMenu({ items, label }: { items: { label: string; icon: string; run: () => void }[]; label: string }) {
+  const [at, setAt] = useState<{ top: number; side: number } | null>(null)
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!at) return
+    const close = () => setAt(null)
+    const away = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) close() }
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') close() }
+    document.addEventListener('mousedown', away); document.addEventListener('keydown', esc); window.addEventListener('scroll', close, true); window.addEventListener('resize', close)
+    return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', esc); window.removeEventListener('scroll', close, true); window.removeEventListener('resize', close) }
+  }, [at])
+  const rtl = document.documentElement.dir === 'rtl'
+  return <div ref={box} className="inline-block">
+    <button type="button" className={flat} aria-label={label} aria-haspopup="menu" aria-expanded={!!at} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setAt(at ? null : { top: r.bottom + 4, side: rtl ? r.left : window.innerWidth - r.right }) }}><Icon name="more"/></button>
+    {at && <div role="menu" style={{ top: at.top, [rtl ? 'left' : 'right']: at.side }} className="fixed z-50 w-56 overflow-hidden rounded-xl border border-erp-line bg-white p-1 shadow-xl">
+      {items.map((i) => <button type="button" role="menuitem" key={i.label} className="flex min-h-10 w-full items-center gap-2.5 rounded-lg px-2.5 text-start text-sm hover:bg-erp-bg" onClick={() => { setAt(null); i.run() }}><Icon name={i.icon} className="size-4 text-erp-muted"/>{i.label}</button>)}
+    </div>}
+  </div>
+}
 export type Column = { key: string; label: string; type?: 'cash' | 'date' | 'badge' }
-export function Table({ name, rows, columns, action, compact = false, avatar = false }: { name: string; rows: Entry[]; columns: Column[]; compact?: boolean; avatar?: boolean; action?: (row: Entry) => void }) {
-  const [query, setQuery] = useState('')
-  const [filter, setFilter] = useState('')
+export function Table({ name, rows, columns, action, compact = false, avatar, server, menu }: { name: string; rows: Entry[]; columns: Column[]; compact?: boolean; avatar?: 'clients' | 'suppliers' | 'employees' | 'products'; server?: ServerPaging; menu?: (row: Entry) => { label: string; icon: string; run: () => void }[]; action?: (row: Entry) => void }) {
+  const [query, setQuery] = useState(server?.query ?? '')
+  const [filter, setFilter] = useState(server?.filter ?? '')
   const [sort, setSort] = useState<{ key: string; reverse: boolean }>()
   const [page, setPage] = useState(1)
   const [size, setSize] = useState(8)
   const filterKey = columns.find((c) => c.type === 'badge')?.key ?? columns[1]?.key
-  const choices = [...new Set(rows.map((r) => String(r[filterKey] ?? '')).filter(Boolean))]
-  const matches = rows.filter((r) => (!filter || r[filterKey] === filter) && columns.some((c) => String(r[c.key] ?? '').toLowerCase().includes(query.trim().toLowerCase())))
+  const choices = server?.choices ?? [...new Set(rows.map((r) => String(r[filterKey] ?? '')).filter(Boolean))]
+  const matches = server ? [...rows] : rows.filter((r) => (!filter || r[filterKey] === filter) && columns.some((c) => String(r[c.key] ?? '').toLowerCase().includes(query.trim().toLowerCase())))
   if (sort) matches.sort((a, b) => (typeof a[sort.key] === 'number' && typeof b[sort.key] === 'number' ? Number(a[sort.key]) - Number(b[sort.key]) : String(a[sort.key] ?? '').localeCompare(String(b[sort.key] ?? ''))) * (sort.reverse ? -1 : 1))
-  const pages = Math.max(1, Math.ceil(matches.length / size))
-  const active = Math.min(page, pages)
-  return <section className={`min-w-0 ${compact ? '' : card}`} aria-label={name}>
+  const count = server ? server.total : matches.length
+  const pageSize = server ? server.size : size
+  const pages = Math.max(1, Math.ceil(count / pageSize))
+  const active = Math.min(server ? server.page : page, pages)
+  return <section className={`min-w-0 ${compact ? '' : card} ${server?.loading ? 'opacity-70' : ''}`} aria-label={name} aria-busy={server?.loading}>
     {!compact && <div className="flex flex-wrap items-center gap-2 border-b border-erp-line p-3.5">
-      <label className="relative min-w-0 grow sm:max-w-64"><Icon name="search" className="absolute top-3.5 start-3 size-4 text-erp-muted"/><input aria-label={`Search ${name}`} placeholder={`Search ${name.toLowerCase()}…`} className={`${control} ps-9`} value={query} onChange={(e) => { setQuery(e.target.value); setPage(1) }}/></label>
-      {choices.length > 0 && <select aria-label={`Filter ${name}`} className={`${control} w-auto max-w-full`} value={filter} onChange={(e) => { setFilter(e.target.value); setPage(1) }}><option value="">All {columns.find((c) => c.key === filterKey)?.label.toLowerCase()}</option>{choices.map((option) => <option key={option}>{option}</option>)}</select>}
+      <label className="relative min-w-0 grow sm:max-w-64"><Icon name="search" className="absolute top-3.5 start-3 size-4 text-erp-muted"/><input aria-label={`Search ${name}`} placeholder={`Search ${name.toLowerCase()}…`} className={`${control} ps-9`} value={query} onChange={(e) => { setQuery(e.target.value); setPage(1); server?.onQuery(e.target.value) }}/></label>
+      {choices.length > 0 && <select aria-label={`Filter ${name}`} className={`${control} !w-auto max-w-full`} value={filter} onChange={(e) => { setFilter(e.target.value); setPage(1); server?.onFilter(e.target.value) }}><option value="">All {columns.find((c) => c.key === filterKey)?.label.toLowerCase()}</option>{choices.map((option) => <option key={option}>{option}</option>)}</select>}
     </div>}
     <div className="relative overflow-x-auto" tabIndex={0} role="region" aria-label={`${name} table`}>
       <table className="w-full text-start text-sm">
         <thead className="bg-erp-bg/60 text-erp-muted"><tr>{columns.map((c) => <th key={c.key} scope="col" aria-sort={sort?.key === c.key ? sort.reverse ? 'descending' : 'ascending' : undefined} className="whitespace-nowrap px-4 font-medium"><button type="button" className="flex min-h-11 items-center gap-1 text-start hover:text-erp-primary" onClick={() => { setSort({ key: c.key, reverse: sort?.key === c.key ? !sort.reverse : false }); setPage(1) }}>{c.label}{sort?.key === c.key && <Icon name="down" className={`size-3.5 ${sort.reverse ? '' : 'rotate-180'}`}/>}</button></th>)}{action && <th scope="col" className="px-3"><span className="sr-only">Actions</span></th>}</tr></thead>
-        <tbody>{(compact ? matches : matches.slice((active - 1) * size, active * size)).map((r) => <tr key={r.id} className="border-t border-erp-line hover:bg-erp-bg/50">
+        <tbody>{(compact || server ? matches : matches.slice((active - 1) * pageSize, active * pageSize)).map((r) => <tr key={r.id} className="border-t border-erp-line hover:bg-erp-bg/50">
           {columns.map((c, i) => <td key={c.key} className={`px-4 py-2.5 ${c.type || i === 0 ? 'whitespace-nowrap' : ''} ${i === 0 ? 'font-semibold text-erp-primary' : ''}`}>
-            {avatar && c.key === 'name' ? <span className="flex items-center gap-2.5"><img src={avatarFor(String(r.contact || r.name || r.id))} alt="" className="size-8 shrink-0 rounded-full"/>{r[c.key] ?? '—'}</span> : c.type === 'badge' ? <Badge value={String(r[c.key] ?? '—')}/> : c.type === 'cash' ? cash(Number(r[c.key]) || 0) : c.type === 'date' ? pretty(String(r[c.key] ?? '')) : r[c.key] ?? '—'}
+            {avatar && c.key === 'name' ? <span className="flex items-center gap-2.5"><img src={personPicture(r, avatar)} alt="" className="size-8 shrink-0 rounded-full object-cover"/>{r[c.key] ?? '—'}</span> : c.type === 'badge' ? <Badge value={String(r[c.key] ?? '—')}/> : c.type === 'cash' ? cash(Number(r[c.key]) || 0) : c.type === 'date' ? pretty(String(r[c.key] ?? '')) : r[c.key] ?? '—'}
           </td>)}
-          {action && <td className="px-2"><button type="button" className={flat} aria-label={`Open ${r.id}`} onClick={() => action(r)}><Icon name={compact ? 'right' : 'more'}/></button></td>}
+          {action && <td className="px-2">{menu && !compact ? <RowMenu items={menu(r)} label={`Actions for ${r.id}`}/> : <button type="button" className={flat} aria-label={`Open ${r.id}`} onClick={() => action(r)}><Icon name={compact ? 'right' : 'more'}/></button>}</td>}
         </tr>)}
         {!matches.length && <tr><td colSpan={columns.length + (action ? 1 : 0)} className="px-4 py-10 text-center text-erp-muted">No matching {name.toLowerCase()}.</td></tr>}</tbody>
       </table>
     </div>
-    {!compact && <div className="flex flex-wrap items-center justify-between gap-2 border-t border-erp-line px-3.5 py-2 text-sm text-erp-muted"><span>{matches.length} {matches.length === 1 ? 'record' : 'records'}</span><div className="flex items-center gap-1"><select aria-label="Rows per page" className={`${control} w-auto`} value={size} onChange={(e) => { setSize(Number(e.target.value)); setPage(1) }}>{[8, 15, 25].map((n) => <option key={n} value={n}>{n} / page</option>)}</select><button type="button" className={flat} aria-label="Previous page" disabled={active === 1} onClick={() => setPage(active - 1)}><Icon name="left"/></button><span className="whitespace-nowrap" dir="ltr">{active} / {pages}</span><button type="button" className={flat} aria-label="Next page" disabled={active === pages} onClick={() => setPage(active + 1)}><Icon name="right"/></button></div></div>}
+    {!compact && <div className="border-t border-erp-line"><Pager total={count} page={active} size={pageSize} onPage={(n) => (server ? server.onPage(n) : setPage(n))} onSize={(n) => { if (server) server.onSize(n); else { setSize(n); setPage(1) } }}/></div>}
   </section>
 }
 
@@ -86,11 +121,11 @@ export function Modal({ title, close, children, print = false }: { title: string
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => { ref.current?.showModal() }, [])
   return <dialog ref={ref} onCancel={close} aria-labelledby="erp-modal-title" className={`m-auto max-h-[90dvh] w-[min(94vw,54rem)] overflow-y-auto rounded-xl border border-erp-line bg-white p-5 text-erp-text shadow-xl backdrop:bg-[#141414]/30 sm:p-6 ${print ? 'erp-print' : ''}`}>
-    <div className="mb-4 flex items-center justify-between gap-2"><h2 id="erp-modal-title" className="text-xl font-semibold tracking-tight">{title}</h2><button type="button" onClick={close} className={`${flat} print:hidden`} aria-label="Close dialog"><Icon name="close"/></button></div>{children}
+    <div className="mb-8 flex items-center justify-between gap-2 border-b border-erp-line pb-4"><h2 id="erp-modal-title" className="text-xl font-semibold tracking-tight">{title}</h2><button type="button" onClick={close} className={`${flat} print:hidden`} aria-label="Close dialog"><Icon name="close"/></button></div>{children}
   </dialog>
 }
-export function Field({ label, children }: { label: string; children: ReactNode }) {
-  return <label className="grid min-w-0 gap-1.5 text-sm font-medium">{label}{children}</label>
+export function Field({ label, children, required = false }: { label: string; children: ReactNode; required?: boolean }) {
+  return <label className="grid min-w-0 gap-1.5 text-sm font-medium"><span>{label}{required && <span className="ms-0.5 text-[#d92d20]" aria-hidden="true">*</span>}</span>{children}</label>
 }
 export function download(name: string, rows: Entry[], cols: Column[]) {
   const quote = (v: unknown) => { const text = String(v ?? ''); return `"${(/^[=+\-@\t\r]/.test(text) && typeof v !== 'number' ? `'${text}` : text).replaceAll('"', '""')}"` }

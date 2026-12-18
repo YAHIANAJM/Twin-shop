@@ -1,0 +1,130 @@
+import { Router } from 'express'
+import { z } from 'zod'
+import { authenticateToken } from '../auth/middleware'
+import { pool, query } from '../db/pool'
+import { avatarImage, dbError, fail, likeOf, listQuery, needs, readLimit, text, writeLimit } from './parties'
+
+// Products: the real table. Same rules as the other people pages (page permission, rate limit, server-side pages, version check), plus
+// ONE unit price, a free-text category, and the suppliers a product is assigned to (none, one or many).
+export const productsRouter = Router()
+productsRouter.use(authenticateToken)
+const read = readLimit()
+const write = writeLimit()
+
+const SUPPLIERS = (agg: string) => `(select ${agg} from product_suppliers ps join suppliers s on s.id = ps.supplier_id where ps.product_id = p.id)`
+const COLUMNS = `p.code as id, p.sku, p.name, coalesce(p.category_text, '') as category, p.unit, initcap(p.status::text) as status,
+  p.selling_price::float8 as price, p.selling_price::float8 as cost, p.min_stock::float8 as minimum, p.reserved::float8 as reserved, coalesce(p.description, '') as description,
+  coalesce(${SUPPLIERS('array_agg(s.code order by s.company_name)')}, '{}') as "supplierIds",
+  coalesce(${SUPPLIERS("string_agg(s.company_name, ', ' order by s.company_name)")}, '') as suppliers,
+  p.avatar_seed as "avatarSeed", p.avatar_image as "avatarImage", p.version, p.created_at as "createdAt"`
+const LIGHT = COLUMNS.replace('p.avatar_image as "avatarImage", ', '')
+
+const body = z.object({
+  name: text(150).min(1),
+  sku: text(60).min(1),
+  category: text(80).min(1),
+  price: z.number().min(0).max(10_000_000),
+  unit: z.enum(['Piece', 'Meter', 'Roll', 'Box', 'Kilogram']),
+  status: z.enum(['Active', 'Inactive']).default('Active'),
+  minimum: z.number().min(0).max(10_000_000).default(0),
+  reserved: z.number().min(0).max(10_000_000).default(0),
+  description: text(500).default(''),
+  avatarSeed: text(80).nullable().optional(),
+  avatarImage,
+})
+const BAD = 'Name, SKU, category, unit price and unit are required'
+const isDuplicate = (err: unknown) => (err as { code?: string }).code === '23505'
+const SKU_TAKEN = 'That SKU is already in use.'
+
+// GET /api/products?page=&pageSize=&q=&status=
+productsRouter.get('/', read, needs(['Products']), async (req, res) => {
+  const p = listQuery.safeParse(req.query)
+  if (!p.success) return fail(res, 400, 'BAD_REQUEST', 'Invalid page, size or filter')
+  const { page, pageSize, q, status } = p.data
+  const where = "($1 = '' or p.name ilike $2 or p.sku ilike $2 or p.code ilike $2 or p.category_text ilike $2) and ($3 = '' or p.status = lower($3)::record_status)"
+  const args = [q, likeOf(q), status]
+  try {
+    const total = (await query<{ n: number }>(`select count(*)::int as n from products p where ${where}`, args)).rows[0].n
+    const pages = Math.max(1, Math.ceil(total / pageSize))
+    const current = Math.min(page, pages)
+    const { rows } = await query(`select ${COLUMNS} from products p where ${where} order by p.created_at desc, p.code desc limit $4 offset $5`, [...args, pageSize, (current - 1) * pageSize])
+    res.json({ items: rows, total, page: current, pageSize, pages })
+  } catch (err) { dbError(res, err, 'products list') }
+})
+
+// GET /api/products/lookup -> every product without its photo, for the drop-downs, stock and delivery pages
+productsRouter.get('/lookup', read, needs(['Products', 'Deliveries', 'Invoices', 'Stock Overview', 'Stock Movements', 'Dashboard', 'Financial Reports']), async (_req, res) => {
+  try {
+    const { rows } = await query(`select ${LIGHT} from products p order by p.name limit 2000`)
+    res.json({ items: rows })
+  } catch (err) { dbError(res, err, 'products lookup') }
+})
+
+const one = async (code: string) => (await query(`select ${COLUMNS} from products p where p.code = $1`, [code])).rows[0]
+
+// POST /api/products   (+ optional `supplier`: the code of one supplier to assign at once; none is fine)
+productsRouter.post('/', write, needs(['Products']), async (req, res) => {
+  const b = body.extend({ supplier: text(30).optional() }).safeParse(req.body)
+  if (!b.success) return fail(res, 400, 'BAD_REQUEST', BAD)
+  const d = b.data
+  const client = await pool.connect()
+  try {
+    await client.query('begin')
+    const ins = await client.query(
+      `insert into products (sku, name, category_text, unit, selling_price, status, min_stock, reserved, description, avatar_seed, avatar_image, stage, accepted_at, created_by)
+       values ($1,$2,$3,$4,$5,lower($6)::record_status,$7,$8,nullif($9,''),$10,$11,'accepted',now(),$12) returning id, code`,
+      [d.sku, d.name, d.category, d.unit, d.price, d.status, d.minimum, d.reserved, d.description, d.avatarSeed ?? null, d.avatarImage ?? null, req.user!.sub])
+    if (d.supplier) await client.query('insert into product_suppliers (product_id, supplier_id) select $1, id from suppliers where code = $2', [ins.rows[0].id, d.supplier])
+    await client.query('commit')
+    console.log(`[products] ${req.user!.code} created ${ins.rows[0].code}`)
+    res.status(201).json({ row: await one(ins.rows[0].code) })
+  } catch (err) {
+    await client.query('rollback').catch(() => undefined)
+    if (isDuplicate(err)) return fail(res, 409, 'SKU_TAKEN', SKU_TAKEN)
+    dbError(res, err, 'products create')
+  } finally { client.release() }
+})
+
+// PATCH /api/products/:code  { ...fields, version }
+productsRouter.patch('/:code', write, needs(['Products']), async (req, res) => {
+  const b = body.extend({ version: z.number().int().positive() }).safeParse(req.body)
+  if (!b.success) return fail(res, 400, 'BAD_REQUEST', BAD)
+  const d = b.data
+  const code = String(req.params.code)
+  try {
+    const upd = await query(
+      `update products set sku=$1, name=$2, category_text=$3, unit=$4, selling_price=$5, status=lower($6)::record_status, min_stock=$7, reserved=$8, description=nullif($9,''),
+              avatar_seed = coalesce($10, avatar_seed),
+              avatar_image = case when $12::boolean then $11 else avatar_image end,
+              version = version + 1, updated_at = now()
+        where code = $13 and version = $14 returning code`,
+      [d.sku, d.name, d.category, d.unit, d.price, d.status, d.minimum, d.reserved, d.description, d.avatarSeed ?? null, d.avatarImage ?? null, d.avatarImage !== undefined, code, d.version])
+    if (upd.rows[0]) { console.log(`[products] ${req.user!.code} updated ${code}`); return res.json({ row: await one(code) }) }
+    const exists = (await query('select 1 from products where code = $1', [code])).rows.length > 0
+    return exists ? fail(res, 409, 'VERSION_CONFLICT', 'This record was changed by someone else. Reload and try again.') : fail(res, 404, 'NOT_FOUND', 'Not found')
+  } catch (err) {
+    if (isDuplicate(err)) return fail(res, 409, 'SKU_TAKEN', SKU_TAKEN)
+    dbError(res, err, 'products update')
+  }
+})
+
+// PUT /api/products/:code/suppliers  { suppliers: ["SUP-001", ...] }  -> the product is assigned to exactly these suppliers (an empty list = none)
+productsRouter.put('/:code/suppliers', write, needs(['Products']), async (req, res) => {
+  const b = z.object({ suppliers: z.array(text(30)).max(200) }).safeParse(req.body)
+  if (!b.success) return fail(res, 400, 'BAD_REQUEST', 'Send the list of supplier codes')
+  const code = String(req.params.code)
+  const client = await pool.connect()
+  try {
+    await client.query('begin')
+    const found = await client.query('select id from products where code = $1 for update', [code])
+    if (!found.rows[0]) { await client.query('rollback'); return fail(res, 404, 'NOT_FOUND', 'Not found') }
+    await client.query('delete from product_suppliers where product_id = $1', [found.rows[0].id])
+    if (b.data.suppliers.length) await client.query('insert into product_suppliers (product_id, supplier_id) select $1, id from suppliers where code = any($2::text[])', [found.rows[0].id, b.data.suppliers])
+    await client.query('commit')
+    console.log(`[products] ${req.user!.code} assigned ${code} to ${b.data.suppliers.length} supplier(s)`)
+    res.json({ row: await one(code) })
+  } catch (err) {
+    await client.query('rollback').catch(() => undefined)
+    dbError(res, err, 'products suppliers')
+  } finally { client.release() }
+})

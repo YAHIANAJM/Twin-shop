@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { amount, cash, day, linked, nameOf, next, offset, paid, pretty, remaining, roles, round, seed, status, stock, weekStart, type Entry, type Key, type Store } from './erpData'
+import type { ServerPaging } from './erpUI'
 import { Dashboard, FinancialChart, RangePicker, useRange } from './erpDashboard'
 import Editor, { type EditState } from './erpEditor'
-import { modules, navigation, rowsFor } from './erpModules'
+import { modules, navigation, pageForPath, pagePaths, rowsFor } from './erpModules'
+import { useLocation, useNavigate } from 'react-router-dom'
 import Logo from './Logo'
 import UserMenu from './UserMenu'
 import { useAuth } from './auth/AuthContext'
@@ -11,6 +13,10 @@ import { locale } from './i18n/translate'
 import ChangePassword from './auth/ChangePassword'
 import UsersAdmin from './UsersAdmin'
 import PeopleCards, { type PeopleKind } from './PeopleCards'
+import PeopleModal from './PeopleModal'
+import { personPicture } from './avatar'
+import AssignSuppliers from './AssignSuppliers'
+import { fetchPerson, lookupPeople, mergeRows, usePeopleList, type PersonKind, type PersonRow } from './peopleApi'
 import { ExportMenu, PageHeader, dark } from './erpToolbar'
 import { Badge, Icon, Modal, Table, button, card, control, download, flat, primary } from './erpUI'
 
@@ -28,7 +34,11 @@ const selectedClass = 'rounded-lg bg-white font-medium text-erp-text shadow-[0_1
 const detailTab = 'min-h-11 rounded-md px-2.5 text-sm font-medium hover:bg-erp-bg'
 export default function GarmentOS() {
   const [store, setStore] = useState(seed)
-  const [page, setPage] = useState('Dashboard')
+  // The open page lives in the address bar: /clients, /employees ... (an unknown address shows the Dashboard).
+  const location = useLocation()
+  const navigate = useNavigate()
+  const page = pageForPath(location.pathname) ?? 'Dashboard'
+  const setPage = (name: string, replace = false) => navigate(pagePaths[name] ?? '/dashboard', { replace })
   const { user: signedIn, logout: signOut } = useAuth()
   const [changingPassword, setChangingPassword] = useState(false)
   const [access, setAccess] = useState(defaultAccess)
@@ -40,6 +50,7 @@ export default function GarmentOS() {
   const [closedGroups, setClosedGroups] = useState<string[]>([]) // sidebar sections the user folded
   const [edit, setEdit] = useState<EditState | null>(null)
   const [detail, setDetail] = useState<Detail | null>(null)
+  const [assign, setAssign] = useState('') // the product being assigned to suppliers
   const [searchOpen, setSearchOpen] = useState(false)
   const [search, setSearch] = useState('')
   const [notice, setNotice] = useState('')
@@ -62,12 +73,33 @@ export default function GarmentOS() {
   const preview = role !== roles[0]
   // A personal list from the server (chosen at invitation / in Users & Permissions) wins; otherwise the role default.
   const allowed = (name: string) => (signedIn!.role === 'assistant' && signedIn!.pages ? signedIn!.pages.includes(name) : access[role]?.includes(name))
+  // Clients live in the database: the page loads one page at a time from the API; the short list (id + name) feeds the other pages' drop-downs.
+  const onRows = (k: PersonKind) => (rows: PersonRow[]) => setStore((s) => ({ ...s, [k]: mergeRows(s[k], rows) }))
+  const remote = {
+    clients: usePeopleList('clients', keyFor(page) === 'clients' && allowed('Clients'), onRows('clients')),
+    suppliers: usePeopleList('suppliers', keyFor(page) === 'suppliers' && allowed('Suppliers'), onRows('suppliers')),
+    employees: usePeopleList('employees', keyFor(page) === 'employees' && allowed('Employees'), onRows('employees')),
+    products: usePeopleList('products', keyFor(page) === 'products' && allowed('Products'), onRows('products')),
+  }
+  // the short lists (id + name) feed the drop-downs of the other pages; the people pages load their own pages
+  useEffect(() => {
+    const pagesFor: Record<PersonKind, string[]> = {
+      clients: ['Clients', 'Deliveries', 'Invoices', 'Payments', 'Dashboard', 'Financial Reports'],
+      suppliers: ['Suppliers', 'Products', 'Invoices', 'Payments', 'Stock Overview', 'Dashboard', 'Financial Reports'],
+      employees: ['Employees', 'Attendance', 'Weekly Payroll', 'Dashboard', 'Financial Reports'],
+      products: ['Products', 'Deliveries', 'Invoices', 'Stock Overview', 'Stock Movements', 'Dashboard', 'Financial Reports'],
+    }
+    for (const k of Object.keys(pagesFor) as PersonKind[]) if (pagesFor[k].some(allowed)) lookupPeople(k).then(onRows(k)).catch(() => { /* the page shows its own error */ })
+  }, [])
   // Land on the first page this person may open (e.g. an Assistant invited without Dashboard).
   useEffect(() => {
     if (allowed(page)) return
     const first = everyPage.find(([n]) => allowed(n))
-    if (first) setPage(first[0])
+    if (first) setPage(first[0], true)
   })
+  // "/" or a wrong address becomes a real page address.
+  useEffect(() => { setDetail(null) }, [page]) // the browser's back / forward buttons also close an open profile
+  useEffect(() => { if (!pageForPath(location.pathname)) navigate(pagePaths[page], { replace: true }) }, [location.pathname])
   function go(name: string) {
     if (!allowed(name)) return
     setClosedGroups((c) => c.filter((g) => g !== sectionFor(name))) // opening a page unfolds its section
@@ -96,8 +128,19 @@ export default function GarmentOS() {
     setEdit(null)
     announce(`${event} · ${detail}`)
   }
-  function viewDetail(k: Key, id: string) {
+  function personSaved(kind: PersonKind, row: PersonRow, created: boolean) {
+    const noun = { clients: 'Client', suppliers: 'Supplier', employees: 'Employee', products: 'Product' }[kind]
+    const event = `${noun} ${created ? 'created' : 'updated'}`
+    setStore((s) => ({ ...s, [kind]: mergeRows(s[kind], [row]), logs: [{ id: next(s.logs, 'LOG'), name: event, detail: row.name, by: `${meName} (${me.id})`, date: day() }, ...s.logs] }))
+    setEdit(null); remote[kind].reload(); announce(`${event} · ${row.name}`)
+  }
+  async function viewDetail(k: Key, id: string) {
     if (!allowed(modules[k].title)) return
+    // the short list has no details: load the full record before opening it
+    if (k in remote && (store[k as PersonKind].find((c) => c.id === id) as PersonRow | undefined)?.version == null) {
+      const full = await fetchPerson(k as PersonKind, id).catch(() => undefined)
+      if (full) setStore((s) => ({ ...s, [k]: mergeRows(s[k as PersonKind], [full]) }))
+    }
     setSearchOpen(false); setDetail({ key: k, id })
   }
   function editFromDetail(value: EditState) { setDetail(null); setEdit(value) }
@@ -146,13 +189,16 @@ export default function GarmentOS() {
   // The time filter works on pages whose table has a date column (not Attendance / Payroll, which have their own date pickers).
   const dateKey = key && !['attendance', 'payroll', 'users', 'logs'].includes(key) ? modules[key].columns.find((c) => c.type === 'date')?.key : undefined
   const people = key === 'clients' || key === 'suppliers' || key === 'employees' ? key as PeopleKind : undefined
-  const mainRows = key ? rowsFor(store,key).filter((r) => key === 'attendance' ? type === 'Calendar' || r.date === attDate : key === 'payroll' ? r.week === week : (!type || r.type === type) && (!dateKey || pageRange.includes(r[dateKey]))) : []
+  const remoteKind = key === 'products' ? 'products' as const : people
+  const list = remoteKind ? remote[remoteKind] : undefined
+  const mainRows = key ? (list ? rowsFor({ ...store, [key]: list.items }, key) : rowsFor(store,key)).filter((r) => key === 'attendance' ? type === 'Calendar' || r.date === attDate : key === 'payroll' ? r.week === week : (!type || r.type === type) && (!dateKey || pageRange.includes(r[dateKey]))) : []
   const eligibleReports = reportKeys.filter((k) => allowed(modules[k].title))
   const activeReport = eligibleReports.includes(reportKey) ? reportKey : eligibleReports[0]
   const reportRows = activeReport ? rowsFor(store,activeReport).filter((r) => r.date ? reportRange.includes(r.date) : r.week ? reportRange.includes(r.week) : true) : []
   const searchPages = everyPage.filter(([n]) => allowed(n) && n.toLowerCase().includes(search.toLowerCase().trim()))
   const hits = search.trim() ? (['clients','suppliers','products','deliveries','invoices','employees'] as Key[]).filter((k) => allowed(modules[k].title)).flatMap((k) => rowsFor(store,k).filter((r) => `${r.id} ${r.name ?? r.client ?? r.party ?? ''}`.toLowerCase().includes(search.trim().toLowerCase())).map((r) => ({ k, r }))).slice(0, 9) : []
   const moduleHeading = key ? modules[key] : undefined
+  const server: ServerPaging | undefined = list ? { query: list.q, filter: list.status, total: list.total, page: list.page, size: list.size, choices: ['Active', 'Inactive'], loading: list.loading, onPage: list.onPage, onSize: list.onSize, onQuery: list.onQuery, onFilter: list.onFilter } : undefined
   const today = new Intl.DateTimeFormat(locale(),{weekday:'short',month:'short',day:'numeric'}).format(new Date())
 
   return <div className="min-h-dvh bg-shell text-erp-text">
@@ -206,20 +252,21 @@ export default function GarmentOS() {
               {moduleHeading.add && key !== 'users' && <button type="button" className={dark} onClick={() => setEdit({ key, date: key === 'attendance' ? attDate : undefined })}><Icon name="plus" className="size-4"/>{moduleHeading.add}</button>}
             </>}/>
             {people && <div role="group" aria-label="View" className="inline-flex w-fit rounded-lg border border-erp-line bg-white p-0.5">{([['cards','cards','Cards'],['list','list','List']] as const).map(([v,icon,label]) => <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)} className={`inline-flex min-h-8 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium ${view === v ? 'bg-[#2B2B2B] text-white' : 'text-erp-muted hover:bg-erp-bg'}`}><Icon name={icon} className="size-4"/>{label}</button>)}</div>}
+            {list?.error && <p role="alert" className="rounded-lg bg-[#fcebed] p-3 text-sm font-medium text-[#903546]">{list.error}</p>}
             {key === 'stock' && <Summary entries={[['Stock valuation',cash(mainRows.reduce((n,r) => n + Number(r.valuation),0))],['Products tracked',mainRows.length],['Low stock',mainRows.filter((r) => r.status === 'Low stock').length]]}/>}
             {key === 'expenses' && <Summary entries={[['Month to date',cash(store.expenses.filter((e) => String(e.date).slice(0,7) === day().slice(0,7)).reduce((n,e) => n + Number(e.total),0))],['Paid expenses',cash(mainRows.filter((e) => e.status === 'Paid').reduce((n,e) => n+Number(e.total),0))],['Unpaid expenses',cash(mainRows.filter((e) => e.status === 'Unpaid').reduce((n,e) => n+Number(e.total),0))]]}/>}
             {key === 'deliveries' && <Summary entries={[['Deliveries',mainRows.length],['On the way',mainRows.filter((r) => r.dispatch === 'On the way').length],['Delivered',mainRows.filter((r) => r.dispatch === 'Delivered').length],['Delivery value',cash(mainRows.reduce((n,r) => n + Number(r.total),0))]]}/>}
             {(key === 'invoices' || key === 'payments') && <><div className="flex flex-wrap gap-1" aria-label="Document type">{[['','All'],['Sales',key === 'payments' ? 'Client Payments' : 'Sales Invoices'],['Purchase',key === 'payments' ? 'Supplier Payments' : 'Purchase Invoices']].map(([v,label]) => <button key={label} type="button" aria-pressed={type === v} className={`${detailTab} ${type === v ? selectedClass : 'text-erp-muted'}`} onClick={() => setType(v)}>{label}</button>)}</div><Summary entries={key === 'payments' ? [['Payments recorded',mainRows.length],['Total received',cash(mainRows.filter((p) => p.type === 'Sales').reduce((n,p)=> n+Number(p.total),0))],['Total paid to suppliers',cash(mainRows.filter((p) => p.type === 'Purchase').reduce((n,p)=> n+Number(p.total),0))]] : [['Invoice value',cash(mainRows.reduce((n,p)=>n+Number(p.total),0))],['Allocated payments',cash(mainRows.reduce((n,p)=>n+Number(p.paid),0))],['Outstanding balance',cash(mainRows.reduce((n,p)=>n+Number(p.balance),0))]]}/></>}
-            {key === 'attendance' && <><div className="flex flex-wrap items-center gap-2"><button type="button" className={type !== 'Calendar' ? primary : button} onClick={() => setType('')}>Daily attendance</button><button type="button" className={type === 'Calendar' ? primary : button} onClick={() => setType('Calendar')}>Calendar</button><input type="date" aria-label="Attendance date" className={`${control} w-auto`} value={attDate} onChange={(e) => e.target.value && setAttDate(e.target.value)}/></div>{type === 'Calendar' && <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-7">{Array.from({length:7},(_,i) => offset(i-3,attDate)).map((d) => <button type="button" className={`${card} min-h-16 px-3 text-start text-sm hover:border-erp-primary`} key={d} onClick={() => {setAttDate(d);setType('')}}><strong>{pretty(d)}</strong><span className="block text-erp-muted">{store.attendance.filter((a) => a.date === d).length} records</span></button>)}</div>}<Summary entries={['Present','Late','Absent','On Leave'].map((s) => [s,mainRows.filter((r) => r.status === s).length])}/></>}
+            {key === 'attendance' && <><div className="flex flex-wrap items-center gap-2"><button type="button" className={type !== 'Calendar' ? primary : button} onClick={() => setType('')}>Daily attendance</button><button type="button" className={type === 'Calendar' ? primary : button} onClick={() => setType('Calendar')}>Calendar</button><input type="date" aria-label="Attendance date" className={`${control} !w-auto`} value={attDate} onChange={(e) => e.target.value && setAttDate(e.target.value)}/></div>{type === 'Calendar' && <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-7">{Array.from({length:7},(_,i) => offset(i-3,attDate)).map((d) => <button type="button" className={`${card} min-h-16 px-3 text-start text-sm hover:border-erp-primary`} key={d} onClick={() => {setAttDate(d);setType('')}}><strong>{pretty(d)}</strong><span className="block text-erp-muted">{store.attendance.filter((a) => a.date === d).length} records</span></button>)}</div>}<Summary entries={['Present','Late','Absent','On Leave'].map((s) => [s,mainRows.filter((r) => r.status === s).length])}/></>}
             {key === 'payroll' && <><div className={`${card} flex flex-wrap items-end gap-2 p-3`}><label className="grid gap-1 text-sm font-medium">Week starting<input aria-label="Payroll week" type="date" className={control} value={week} onChange={(e) => {
               if (e.target.value) { const date = new Date(`${e.target.value}T12:00:00`); setWeek(offset(-((date.getDay()+6)%7),e.target.value)) }
             }}/></label><button className={button} type="button" onClick={() => { go('Attendance');setAttDate(week);setType('Calendar') }}>Review Attendance</button><button className={primary} type="button" onClick={calculate} disabled={['Approved','Locked'].includes(payrollState)}>Calculate</button><button className={button} type="button" onClick={() => payrollTransition('Approved')} disabled={payrollState !== 'Draft'}>Approve</button><button className={button} type="button" onClick={() => payrollTransition('Locked')} disabled={payrollState !== 'Approved'}>Lock</button><button className={button} type="button" disabled={payrollState !== 'Locked'} onClick={() => download(`payroll-${week}`,payroll,modules.payroll.columns)}><Icon name="download"/>Export</button></div><Summary entries={[['Workflow state',payrollState],['Approved attendance',weekAttendance.filter((r) => r.approval === 'Approved').length],['Net pay',cash(payroll.reduce((n,r) => n+Number(r.net),0))]]}/></>}
-            {key === 'users' ? <UsersAdmin currentCode={me.id}/> : people && view === 'cards' ? <PeopleCards key={key} kind={people} name={moduleHeading.title} rows={mainRows} open={(id) => viewDetail(key,id)}/> : <Table key={`${key}-${type}`} name={moduleHeading.title} rows={mainRows} columns={moduleHeading.columns} avatar={!!people} action={(r) => viewDetail(key,r.id)}/>}
+            {key === 'users' ? <UsersAdmin currentCode={me.id}/> : people && view === 'cards' ? <PeopleCards key={key} kind={people} name={moduleHeading.title} rows={mainRows} open={(id) => viewDetail(key,id)} server={server}/> : <Table key={`${key}-${type}`} name={moduleHeading.title} rows={mainRows} columns={moduleHeading.columns} avatar={remoteKind} menu={key === 'products' ? (r) => [{ label: 'View details', icon: 'eye', run: () => viewDetail('products', r.id) }, { label: 'Edit', icon: 'edit', run: () => setEdit({ key: 'products', id: r.id }) }, { label: 'Assign to suppliers', icon: 'truck', run: () => setAssign(r.id) }] : undefined} server={server} action={(r) => viewDetail(key,r.id)}/>}
             {key === 'expenses' && <div className={card}><div className="p-4"><h2 className="font-semibold">Expenses by category</h2></div><div className="grid gap-2 px-4 pb-4 sm:grid-cols-2">{Array.from(new Set(mainRows.map((r) => String(r.category)))).map((category) => <div key={category} className="flex justify-between gap-2 rounded-lg bg-erp-bg p-3 text-sm"><span>{category}</span><strong>{cash(mainRows.filter((r) => r.category === category).reduce((n,r) => n+Number(r.total),0))}</strong></div>)}</div><div className="p-4"><h2 className="font-semibold">Monthly expense trend and revenue</h2></div><FinancialChart store={store} from={offset(-29)} to={day()}/></div>}
-            {key === 'users' && <section className={`${card} p-4`}><h2 className="font-semibold">Module access for assistants</h2><p className="my-2 text-sm text-erp-muted">Preview default for Assistants without a personal list. Each person's real pages are chosen when you invite them, or by clicking their row above. The Director / Admin always has full access.</p><select aria-label="Configure permissions for role" value={permissionRole} onChange={(e) => setPermissionRole(e.target.value)} className={`${control} w-auto`}>{roles.slice(1).map((r) => <option key={r}>{r}</option>)}</select><div className="mt-2 grid sm:grid-cols-2 xl:grid-cols-3">{everyPage.filter(([n]) => !['Users & Permissions','Settings'].includes(n)).map(([n]) => <label key={n} className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={access[permissionRole].includes(n)} onChange={() => setAccess((old) => ({...old,[permissionRole]: old[permissionRole].includes(n) ? old[permissionRole].filter((p) => p !== n) : [...old[permissionRole], n]}))}/>{n}</label>)}</div></section>}
+            {key === 'users' && <section className={`${card} p-4`}><h2 className="font-semibold">Module access for assistants</h2><p className="my-2 text-sm text-erp-muted">Preview default for Assistants without a personal list. Each person's real pages are chosen when you invite them, or by clicking their row above. The Director / Admin always has full access.</p><select aria-label="Configure permissions for role" value={permissionRole} onChange={(e) => setPermissionRole(e.target.value)} className={`${control} !w-auto`}>{roles.slice(1).map((r) => <option key={r}>{r}</option>)}</select><div className="mt-2 grid sm:grid-cols-2 xl:grid-cols-3">{everyPage.filter(([n]) => !['Users & Permissions','Settings'].includes(n)).map(([n]) => <label key={n} className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={access[permissionRole].includes(n)} onChange={() => setAccess((old) => ({...old,[permissionRole]: old[permissionRole].includes(n) ? old[permissionRole].filter((p) => p !== n) : [...old[permissionRole], n]}))}/>{n}</label>)}</div></section>}
           </div> : page === 'Financial Reports' && allowed(page) ? <div className="grid gap-4">
             <PageHeader title="Financial Reports" description="Analyze commercial, inventory, expense, and workforce records." actions={<><RangePicker state={reportRange}/>{activeReport && <ExportMenu name={`${modules[activeReport].title} report`} rows={reportRows} columns={modules[activeReport].columns}/>}</>}/>
-            <div className="flex flex-wrap gap-2"><select aria-label="Report type" value={activeReport || ''} className={`${control} w-auto`} onChange={(e) => setReportKey(e.target.value as Key)}>{eligibleReports.map((k) => <option key={k} value={k}>{modules[k].title} Report</option>)}</select>{activeReport && <button type="button" className={button} onClick={() => setDetail({key:activeReport,id:'__report'})}><Icon name="print"/>PDF Preview</button>}</div>
+            <div className="flex flex-wrap gap-2"><select aria-label="Report type" value={activeReport || ''} className={`${control} !w-auto`} onChange={(e) => setReportKey(e.target.value as Key)}>{eligibleReports.map((k) => <option key={k} value={k}>{modules[k].title} Report</option>)}</select>{activeReport && <button type="button" className={button} onClick={() => setDetail({key:activeReport,id:'__report'})}><Icon name="print"/>PDF Preview</button>}</div>
             {activeReport ? <><Summary entries={[['Records in report',reportRows.length],['Selected range',`${pretty(reportRange.from)} – ${pretty(reportRange.to)}`]]}/>{finance.every((p) => allowed(p)) && <section className={`${card} pt-4`}><h2 className="px-5 pb-2 font-semibold">Revenue vs Expenses</h2><FinancialChart store={store} from={reportRange.from} to={reportRange.to}/></section>}<Table key={activeReport} name={`${modules[activeReport].title} report`} rows={reportRows} columns={modules[activeReport].columns} action={(r) => viewDetail(activeReport,r.id)}/></> : <p className={`${card} p-4 text-sm`}>No report modules are available for this role.</p>}
           </div> : page === 'Settings' && allowed(page) ? <div className="grid gap-4"><PageHeader title="Settings" description="Manage workspace preferences for this preview."/><form className={`${card} grid max-w-xl gap-3 p-4`} onSubmit={(e) => {e.preventDefault();const value=String(new FormData(e.currentTarget).get('workspace') ?? '').trim();if(value){setWorkspace(value);commit(store,'Workspace updated',value)}}}><label className="grid gap-1 text-sm font-medium">Workspace name<input name="workspace" defaultValue={workspace} required className={control}/></label><p className="text-sm text-erp-muted">Currency: USD · Standard workweek: five days. Sample records and edits reset on reload.</p><button className={`${primary} w-fit`} type="submit">Save preferences</button></form></div>
           : <><PageHeader title="No module access" description="Ask the Director / Admin to grant you access to a module."/></>}
@@ -229,7 +276,8 @@ export default function GarmentOS() {
     </div>
     {searchOpen && <Modal title="Search workspace" close={() => setSearchOpen(false)}><input autoFocus aria-label="Search pages and records" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Find a page, client, invoice, or product…" className={control}/><div className="mt-2 max-h-72 overflow-y-auto">{hits.map(({k,r}) => <button type="button" key={`${k}-${r.id}`} className="flex min-h-11 w-full items-center gap-2 rounded-lg px-2 text-start text-sm hover:bg-erp-bg" onClick={() => viewDetail(k,r.id)}><Icon name="doc"/>{r.id} · {r.name ?? r.client ?? r.party ?? modules[k].title}</button>)}{searchPages.slice(0,9).map(([name,icon]) => <button type="button" key={name} className="flex min-h-11 w-full items-center gap-2 rounded-lg px-2 text-start text-sm hover:bg-erp-bg" onClick={() => go(name)}><Icon name={icon}/>{name}</button>)}{!searchPages.length && !hits.length && <p className="px-2 py-4 text-sm text-erp-muted">No results found.</p>}</div></Modal>}
     {changingPassword && <ChangePassword close={() => setChangingPassword(false)}/>}
-    {edit && <Editor store={store} edit={edit} close={() => setEdit(null)} commit={commit}/>}
+    {assign && (() => { const product = store.products.find((p) => p.id === assign) as PersonRow | undefined; return product && <AssignSuppliers product={product} suppliers={store.suppliers} close={() => setAssign('')} saved={(r) => { setStore((s) => ({ ...s, products: mergeRows(s.products, [r]) })); setAssign(''); remote.products.reload(); announce(`Suppliers assigned · ${r.name}`) }}/> })()}
+    {edit && (edit.key === 'clients' || edit.key === 'suppliers' || edit.key === 'employees' || edit.key === 'products' ? <PeopleModal key={`${edit.key}-${edit.id ?? 'new'}`} kind={edit.key} suppliers={store.suppliers} row={edit.id ? store[edit.key].find((c) => c.id === edit.id) as PersonRow | undefined : undefined} close={() => setEdit(null)} saved={(r, created) => personSaved(edit.key as PersonKind, r, created)}/> : <Editor store={store} edit={edit} close={() => setEdit(null)} commit={commit}/>)}
     {detail && (detail.id === '__report' && activeReport ? <Modal print title={`${modules[activeReport].title} Report`} close={() => setDetail(null)}><p className="mb-3 text-sm">{pretty(reportRange.from)} – {pretty(reportRange.to)} · {workspace}</p><Table compact name="Print report" rows={reportRows} columns={modules[activeReport].columns}/><button className={`${primary} mt-3 print:hidden`} type="button" onClick={() => window.print()}><Icon name="print"/>Print / Save PDF</button></Modal> : <RecordDetail key={`${detail.key}-${detail.id}`} detail={detail} store={store} workspace={workspace} can={allowed} close={() => setDetail(null)} edit={editFromDetail} open={viewDetail} confirmDelivery={confirmDelivery}/>)}
     {confirm && <Modal title={confirm.title} close={() => setConfirm(undefined)}><p className="text-sm text-erp-muted">{confirm.body}</p><div className="mt-4 flex justify-end gap-2"><button type="button" className={button} onClick={() => setConfirm(undefined)}>Cancel</button><button type="button" className={primary} onClick={() => { const run = confirm.run;setConfirm(undefined);run() }}>Confirm</button></div></Modal>}
     {notice && <div role="status" className="fixed end-3 bottom-3 z-40 flex max-w-[calc(100vw-1.5rem)] items-center gap-2 rounded-xl bg-erp-primary py-1 ps-3 text-sm text-white shadow-lg"><Icon name="check"/>{notice}<button type="button" className="grid size-11 shrink-0 place-items-center rounded-lg hover:bg-white/15" aria-label="Dismiss message" onClick={() => setNotice('')}><Icon name="close"/></button></div>}
@@ -299,11 +347,11 @@ function RecordDetail({ detail, store, workspace, close, edit, open, confirmDeli
           {info([['Company',entry.name],['Contact person',entry.contact],['Phone',entry.phone],['Email',entry.email],['Address',entry.address],['Status',<Badge value={String(entry.status)}/>]])}
         </> : delivery ? <>{genericInfo()}{lineTable(delivery)}{info([['Discount',`${delivery.discount}%`],['Notes',delivery.notes],['Total',cash(amount(delivery))],['Payment basis','Linked invoice only']])}</>
           : bill ? <>{genericInfo()}{bill.attachment && attachment(bill.attachment,'Open scanned invoice')}{bill.links.length > 0 && can('Deliveries') && <><h3 className="font-semibold">Linked Deliveries</h3>{relatedTable('deliveries',(r) => bill.links.includes(r.id))}</>}{can('Payments') && <><h3 className="font-semibold">Allocated Payments</h3>{relatedTable('payments',(r) => r.invoice === bill.id)}</>}</>
-          : <>{key === 'products' && original?.fileUrl && <div className="grid gap-2"><p className="text-sm text-erp-muted">{original.description || 'Product image'}</p><img className="max-h-40 rounded-lg object-contain object-left" src={String(original.fileUrl)} alt={String(original.name)} onError={(e) => {e.currentTarget.hidden = true}}/></div>}{genericInfo()}{original?.fileUrl && key !== 'products' && attachment(String(original.fileUrl),String(original.file ?? 'Open attachment'))}{payment?.notes && <p className="text-sm">Notes: {payment.notes}</p>}{key === 'stock' && can('Stock Movements') && <><h3 className="font-semibold">Movement history</h3>{relatedTable('movements',(r) => store.movements.some((m) => m.id === r.id && m.product === id))}</>}</>}
+          : <>{key === 'products' && original && <div className="flex items-center gap-4"><img className="size-24 rounded-xl object-cover" src={personPicture(original, 'products')} alt={String(original.name)}/>{original.description ? <p className="text-sm text-erp-muted">{String(original.description)}</p> : null}</div>}{genericInfo()}{original?.fileUrl && key !== 'products' && attachment(String(original.fileUrl),String(original.file ?? 'Open attachment'))}{payment?.notes && <p className="text-sm">Notes: {payment.notes}</p>}{key === 'stock' && can('Stock Movements') && <><h3 className="font-semibold">Movement history</h3>{relatedTable('movements',(r) => store.movements.some((m) => m.id === r.id && m.product === id))}</>}</>}
       </> : tab === 'Deliveries' ? relatedTable('deliveries',(r) => profileDocs.some((d) => d.id === r.id))
       : tab === 'Invoices' || tab === 'Purchase Invoices' ? relatedTable('invoices',(r) => profileBill.some((b) => b.id === r.id))
       : tab === 'Payments' ? relatedTable('payments',(r) => profileBill.some((b) => b.id === r.invoice))
-      : tab === 'Products Supplied' ? relatedTable('products',(r) => r.supplier === id)
+      : tab === 'Products Supplied' ? relatedTable('products',(r) => Array.isArray(r.supplierIds) && r.supplierIds.includes(id))
       : tab === 'Purchase History' ? relatedTable('movements',(r) => store.movements.some((m) => m.id === r.id && m.party === id && m.type === 'Purchase receipt'))
       : tab === 'Attendance' ? relatedTable('attendance',(r) => r.employee === id)
       : tab === 'Payslips' ? relatedTable('payroll',(r) => r.employee === id)
