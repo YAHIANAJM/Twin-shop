@@ -1,19 +1,11 @@
 import { useMemo, useState } from 'react'
-import { createAvatar } from '@dicebear/core'
-import * as notionists from '@dicebear/notionists'
+import { avatarFor } from './avatar'
 import { Badge, Icon, control } from './erpUI'
 import { cash, type Entry } from './erpData'
 
 // Cards for Clients, Suppliers and Employees (the list is the normal Table). The picture is drawn on the device by the
 // DiceBear library from the person's name, so nobody has to upload one and the same person always gets the same face.
 export type PeopleKind = 'clients' | 'suppliers' | 'employees'
-
-const faces = new Map<string, string>()
-export function avatarFor(seed: string) {
-  let uri = faces.get(seed)
-  if (!uri) { uri = createAvatar(notionists, { seed, backgroundColor: ['e8e8e8', 'e3e3e3', 'd9d9d9'], radius: 50 }).toDataUri(); faces.set(seed, uri) }
-  return uri
-}
 
 const stats = (kind: PeopleKind, r: Entry): [string, string][] => kind === 'clients'
   ? [['Deliveries', String(r.count ?? 0)], ['Outstanding', cash(Number(r.balance) || 0)], ['Status', String(r.status ?? '—')]]

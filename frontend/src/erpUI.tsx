@@ -1,3 +1,4 @@
+import { avatarFor } from './avatar'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { cash, pretty, type Entry } from './erpData'
 
@@ -48,7 +49,7 @@ export function Badge({ value }: { value: string }) {
 }
 
 export type Column = { key: string; label: string; type?: 'cash' | 'date' | 'badge' }
-export function Table({ name, rows, columns, action, compact = false }: { name: string; rows: Entry[]; columns: Column[]; compact?: boolean; action?: (row: Entry) => void }) {
+export function Table({ name, rows, columns, action, compact = false, avatar = false }: { name: string; rows: Entry[]; columns: Column[]; compact?: boolean; avatar?: boolean; action?: (row: Entry) => void }) {
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('')
   const [sort, setSort] = useState<{ key: string; reverse: boolean }>()
@@ -70,7 +71,7 @@ export function Table({ name, rows, columns, action, compact = false }: { name: 
         <thead className="bg-erp-bg/60 text-erp-muted"><tr>{columns.map((c) => <th key={c.key} scope="col" aria-sort={sort?.key === c.key ? sort.reverse ? 'descending' : 'ascending' : undefined} className="whitespace-nowrap px-4 font-medium"><button type="button" className="flex min-h-11 items-center gap-1 text-start hover:text-erp-primary" onClick={() => { setSort({ key: c.key, reverse: sort?.key === c.key ? !sort.reverse : false }); setPage(1) }}>{c.label}{sort?.key === c.key && <Icon name="down" className={`size-3.5 ${sort.reverse ? '' : 'rotate-180'}`}/>}</button></th>)}{action && <th scope="col" className="px-3"><span className="sr-only">Actions</span></th>}</tr></thead>
         <tbody>{(compact ? matches : matches.slice((active - 1) * size, active * size)).map((r) => <tr key={r.id} className="border-t border-erp-line hover:bg-erp-bg/50">
           {columns.map((c, i) => <td key={c.key} className={`px-4 py-2.5 ${c.type || i === 0 ? 'whitespace-nowrap' : ''} ${i === 0 ? 'font-semibold text-erp-primary' : ''}`}>
-            {c.type === 'badge' ? <Badge value={String(r[c.key] ?? '—')}/> : c.type === 'cash' ? cash(Number(r[c.key]) || 0) : c.type === 'date' ? pretty(String(r[c.key] ?? '')) : r[c.key] ?? '—'}
+            {avatar && c.key === 'name' ? <span className="flex items-center gap-2.5"><img src={avatarFor(String(r.contact || r.name || r.id))} alt="" className="size-8 shrink-0 rounded-full"/>{r[c.key] ?? '—'}</span> : c.type === 'badge' ? <Badge value={String(r[c.key] ?? '—')}/> : c.type === 'cash' ? cash(Number(r[c.key]) || 0) : c.type === 'date' ? pretty(String(r[c.key] ?? '')) : r[c.key] ?? '—'}
           </td>)}
           {action && <td className="px-2"><button type="button" className={flat} aria-label={`Open ${r.id}`} onClick={() => action(r)}><Icon name={compact ? 'right' : 'more'}/></button></td>}
         </tr>)}
