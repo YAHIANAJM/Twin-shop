@@ -21,6 +21,7 @@ export default function App() {
     <AuthProvider>
       <Routes>
         <Route path="/login" element={<Login />} />
+        <Route path="/invitation" element={<AcceptInvite />} />
         <Route path="/accept-invite" element={<AcceptInvite />} />
         <Route path="/*" element={<Protected />} />
       </Routes>

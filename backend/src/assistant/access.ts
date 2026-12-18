@@ -9,7 +9,9 @@ import type { ToolContext } from './types'
  */
 export async function allowedPages(ctx: ToolContext): Promise<string[]> {
   if (ctx.user.role === 'director') return APP_GUIDE.map((p) => p.page)
-  const { rows } = await query<{ page: string }>("select page from role_page_access where role = 'assistant'")
+  // A personal list (chosen when inviting / in Users & Permissions) wins over the role default.
+  const own = (await query<{ pages: string[] | null }>('select pages from users where id = $1', [ctx.user.sub])).rows[0]?.pages
+  const { rows } = own ? { rows: own.map((page) => ({ page })) } : await query<{ page: string }>("select page from role_page_access where role = 'assistant'")
   const allowed = new Set(rows.map((r) => r.page))
   return APP_GUIDE.filter((p) => !p.directorOnly && allowed.has(p.page)).map((p) => p.page)
 }

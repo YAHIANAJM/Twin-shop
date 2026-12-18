@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 
-export interface AuthUser { id: string; code: string; name: string; email: string; role: 'director' | 'assistant'; mustChangePassword: boolean }
+export interface AuthUser { id: string; code: string; name: string; email: string; role: 'director' | 'assistant'; mustChangePassword: boolean; pages: string[] | null }
 interface TokenResponse { access_token: string; expires_at: string; session_idle_seconds: number; user: AuthUser }
 
 /**
@@ -156,7 +156,7 @@ export function useAuth() {
   return ctx
 }
 
-export interface InvitationInfo { name: string; email: string; role: 'director' | 'assistant' }
+export interface InvitationInfo { name: string; email: string; role: 'director' | 'assistant'; pages: string[] | null; invitedBy: string | null }
 /** Who an invitation link is for (public call). Throws ApiError INVITE_INVALID when the link is wrong, used or expired. */
 export async function checkInvite(token: string): Promise<InvitationInfo> {
   const res = await fetch('/api/auth/invite/check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) })

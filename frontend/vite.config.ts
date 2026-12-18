@@ -13,7 +13,7 @@ export default defineConfig(({ mode }) => {
     resolve: { alias: { '@': path.resolve(__dirname, './src') } },
     server: {
       port: 5173,
-      strictPort: true, // fail loudly instead of silently moving to another port
+      strictPort: false, // if 5173 is taken by another project, use the next free port (5174, 5175...)
       proxy: { '/api': { target: apiUrl, changeOrigin: true } },
     },
   }

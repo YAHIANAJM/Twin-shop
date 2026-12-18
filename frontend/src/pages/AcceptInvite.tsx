@@ -6,7 +6,7 @@ import AuthLayout from './AuthLayout'
 
 const MIN = 10
 
-/** Opened from the invitation email: /accept-invite#<token>. The token is in the # part, so it is never sent to any server by the browser. */
+/** Opened from the invitation email: /invitation#<token> (old links /accept-invite#<token> still work). The token is in the # part, so it is never sent to any server by the browser. */
 export default function AcceptInvite() {
   const navigate = useNavigate()
   const { acceptInvite } = useAuth()
@@ -34,7 +34,7 @@ export default function AcceptInvite() {
     try {
       await acceptInvite(token, password)
       setDone(true)
-      window.history.replaceState(null, '', '/accept-invite') // remove the used token from the address bar
+      window.history.replaceState(null, '', '/invitation') // remove the used token from the address bar
       navigate('/', { replace: true })
     } catch (err) {
       setMessage(err instanceof ApiError ? err.message : 'Cannot reach the server.')
@@ -53,8 +53,15 @@ export default function AcceptInvite() {
     {state === 'ok' && info && <>
       <div className="mb-1">
         <h2 className="inline-block border-b-2 border-erp-amber pr-3 pb-1 text-[30px] leading-tight font-semibold tracking-[-0.04em]">Welcome, {info.name.split(' ')[0]}</h2>
-        <p className="mt-3 text-[15px] text-erp-muted">You were invited to Twin Shop as <strong className="text-erp-text">{info.role === 'director' ? 'Director / Admin' : 'Assistant'}</strong>. Choose a password to create your account.</p>
+        <p className="mt-3 text-[15px] text-erp-muted"><strong className="text-erp-text">{info.invitedBy ?? 'The Director'}</strong> invited you to Twin Shop with the role <strong className="text-erp-text">{info.role === 'director' ? 'Director / Admin' : 'Assistant'}</strong>.</p>
       </div>
+      <div className="rounded-xl bg-erp-primary-soft p-3.5">
+        <p className="mb-1.5 text-[12px] font-bold tracking-wide text-erp-primary uppercase">Pages you can open</p>
+        {info.role === 'director' ? <p className="text-[14px]">Every page.</p>
+          : info.pages?.length ? <ul className="grid gap-x-3 gap-y-1 text-[14px] sm:grid-cols-2">{info.pages.map((p) => <li key={p} className="flex items-center gap-1.5"><span aria-hidden="true" className="text-erp-primary">☑</span>{p}</li>)}</ul>
+          : <p className="text-[14px]">{info.pages ? 'None yet - the Director will give you access.' : 'The default Assistant pages.'}</p>}
+      </div>
+      <p className="text-[14px] text-erp-muted">Choose a password for your account, then accept the invitation.</p>
       <label className="grid gap-1.5"><span className="text-[13px] font-semibold text-erp-muted">Email</span><input type="email" value={info.email} readOnly autoComplete="username" className={`${control} bg-erp-bg`} /></label>
       <label className="grid gap-1.5"><span className="text-[13px] font-semibold text-erp-muted">Choose a password (min. {MIN} characters)</span>
         <span className="relative block"><input type={show ? 'text' : 'password'} required minLength={MIN} autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} className={`${control} pr-16`} />
@@ -62,7 +69,7 @@ export default function AcceptInvite() {
       </label>
       <label className="grid gap-1.5"><span className="text-[13px] font-semibold text-erp-muted">Repeat the password</span><input type={show ? 'text' : 'password'} required autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} className={control} /></label>
       {message && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-[13px] text-red-700">{message}</p>}
-      <button type="submit" disabled={busy} className={`${primary} w-full disabled:opacity-60`}>{busy ? 'Creating account…' : 'Create account and sign in'}</button>
+      <button type="submit" disabled={busy} className={`${primary} w-full disabled:opacity-60`}>{busy ? 'Accepting…' : 'Accept invitation'}</button>
     </>}
   </AuthLayout>
 }

@@ -30,6 +30,7 @@ interface UserRow {
   role: Role
   status: 'active' | 'inactive'
   must_change_password: boolean
+  pages: string[] | null // null = the role default
 }
 
 // Compared against when the email is unknown, so "unknown email" and "wrong password" take the same time.
@@ -49,7 +50,7 @@ const loginLimiter = rateLimit({
 
 const loginBody = z.object({ email: z.string().trim().min(3).max(254), password: z.string().min(1).max(200) })
 
-const publicUser = (u: UserRow) => ({ id: u.id, code: u.code, name: u.full_name, email: u.email, role: u.role, mustChangePassword: u.must_change_password })
+const publicUser = (u: UserRow) => ({ id: u.id, code: u.code, name: u.full_name, email: u.email, role: u.role, mustChangePassword: u.must_change_password, pages: u.role === 'director' ? null : u.pages })
 
 /** Issues an access token + a new refresh token row (and cookie). `familyId` stays the same across rotations. */
 async function issueTokens(
@@ -91,7 +92,7 @@ authRouter.post('/login', loginLimiter, async (req, res) => {
 
   try {
     const { rows } = await pool.query<UserRow>(
-      'select id, code, full_name, email, password_hash, role, status, must_change_password from users where lower(email) = lower($1)',
+      'select id, code, full_name, email, password_hash, role, status, must_change_password, pages from users where lower(email) = lower($1)',
       [email],
     )
     const user = rows[0]
@@ -162,7 +163,7 @@ authRouter.post('/refresh', async (req, res) => {
     }
 
     const { rows: users } = await client.query<UserRow>(
-      'select id, code, full_name, email, password_hash, role, status, must_change_password from users where id = $1',
+      'select id, code, full_name, email, password_hash, role, status, must_change_password, pages from users where id = $1',
       [row.user_id],
     )
     const user = users[0]
@@ -219,7 +220,7 @@ authRouter.post('/change-password', authenticateToken, changeLimiter, async (req
   const client = await pool.connect()
   try {
     await client.query('begin')
-    const { rows } = await client.query<UserRow>('select id, code, full_name, email, password_hash, role, status, must_change_password from users where id = $1 for update', [req.user!.sub])
+    const { rows } = await client.query<UserRow>('select id, code, full_name, email, password_hash, role, status, must_change_password, pages from users where id = $1 for update', [req.user!.sub])
     const user = rows[0]
     if (!user || user.status !== 'active') { await client.query('rollback'); return res.status(403).json({ error: { code: 'ACCOUNT_DISABLED', message: 'This account is disabled' } }) }
     if (!(await bcrypt.compare(current_password, user.password_hash))) {
@@ -253,7 +254,7 @@ authRouter.post('/invite/check', inviteLimiter, async (req, res) => {
   const token = z.object({ token: z.string().min(20).max(200) }).safeParse(req.body)
   if (!token.success) return badInvite(res)
   const { rows } = await pool.query(
-    'select full_name as name, email, role from user_invitations where token_hash = $1 and accepted_at is null and revoked_at is null and expires_at > now()',
+    'select i.full_name as name, i.email, i.role, i.pages, u.full_name as "invitedBy" from user_invitations i left join users u on u.id = i.invited_by where i.token_hash = $1 and i.accepted_at is null and i.revoked_at is null and i.expires_at > now()',
     [tokenHash(token.data.token)],
   )
   return rows[0] ? res.json({ invitation: rows[0] }) : badInvite(res)
@@ -268,8 +269,8 @@ authRouter.post('/accept-invite', inviteLimiter, async (req, res) => {
   try {
     await client.query('begin')
     // Row lock: the same link opened twice at once cannot create two accounts.
-    const inv = (await client.query<{ id: string; email: string; full_name: string; role: Role }>(
-      'select id, email, full_name, role from user_invitations where token_hash = $1 and accepted_at is null and revoked_at is null and expires_at > now() for update',
+    const inv = (await client.query<{ id: string; email: string; full_name: string; role: Role; pages: string[] | null }>(
+      'select id, email, full_name, role, pages from user_invitations where token_hash = $1 and accepted_at is null and revoked_at is null and expires_at > now() for update',
       [tokenHash(body.data.token)],
     )).rows[0]
     if (!inv) { await client.query('rollback'); return badInvite(res) }
@@ -278,8 +279,8 @@ authRouter.post('/accept-invite', inviteLimiter, async (req, res) => {
       return res.status(409).json({ error: { code: 'EMAIL_TAKEN', message: 'This email already has an account. Sign in instead.' } })
     }
     const { rows } = await client.query<UserRow>(
-      'insert into users (full_name, email, password_hash, role, must_change_password) values ($1,$2,$3,$4,false) returning id, code, full_name, email, password_hash, role, status, must_change_password',
-      [inv.full_name, inv.email.toLowerCase(), await hashPassword(body.data.password), inv.role],
+      'insert into users (full_name, email, password_hash, role, must_change_password, pages) values ($1,$2,$3,$4,false,$5) returning id, code, full_name, email, password_hash, role, status, must_change_password, pages',
+      [inv.full_name, inv.email.toLowerCase(), await hashPassword(body.data.password), inv.role, inv.role === 'director' ? null : inv.pages],
     )
     await client.query('update user_invitations set accepted_at = now() where id = $1', [inv.id])
     const user = rows[0]

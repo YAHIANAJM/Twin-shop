@@ -5,13 +5,18 @@ import { authenticateToken, requireRole } from '../auth/middleware'
 import { MIN_PASSWORD, hashPassword, temporaryPassword } from '../auth/password'
 import { env } from '../config/env'
 import { pool } from '../db/pool'
+import { APP_GUIDE } from '../assistant/knowledge/app-guide'
 import { appUrl, mailEnabled, sendInviteEmail } from '../mail/mailer'
 
 export const usersRouter = Router()
 usersRouter.use(authenticateToken, requireRole('director'))
 
-const COLUMNS = 'id, code, full_name as name, email, role, status, version, must_change_password as "mustChangePassword", created_at as "createdAt"'
+const COLUMNS = 'id, code, full_name as name, email, role, status, version, must_change_password as "mustChangePassword", pages, created_at as "createdAt"'
 const fail = (res: import('express').Response, status: number, code: string, message: string) => res.status(status).json({ error: { code, message } })
+/** Pages an assistant can be given (the sidebar titles). User management and Settings stay Director only. */
+const GRANTABLE = APP_GUIDE.filter((p) => !p.directorOnly).map((p) => p.page)
+const pagesList = z.array(z.string()).max(50).transform((l) => GRANTABLE.filter((p) => l.includes(p))) // unknown names are dropped, order follows the sidebar
+
 const isUniqueEmailError = (err: unknown) => (err as { code?: string }).code === '23505'
 
 const createBody = z.object({
@@ -26,6 +31,7 @@ const updateBody = z.object({
   email: z.string().trim().toLowerCase().email().max(254).optional(),
   role: z.enum(['director', 'assistant']).optional(),
   status: z.enum(['active', 'inactive']).optional(),
+  pages: pagesList.nullable().optional(), // undefined = unchanged, null = back to the role default
   version: z.number().int().positive(), // optimistic lock: the version the screen was showing
 })
 
@@ -88,8 +94,8 @@ usersRouter.patch('/:id', async (req, res) => {
     }
 
     const { rows } = await client.query(
-      `update users set full_name = coalesce($2, full_name), email = coalesce($3, email), role = $4, status = $5, version = version + 1 where id = $1 returning ${COLUMNS}`,
-      [id, b.name ?? null, b.email ?? null, role, status],
+      `update users set full_name = coalesce($2, full_name), email = coalesce($3, email), role = $4, status = $5, pages = case when $6::boolean then $7::text[] else pages end, version = version + 1 where id = $1 returning ${COLUMNS}`,
+      [id, b.name ?? null, b.email ?? null, role, status, b.pages !== undefined, b.pages ?? null],
     )
     // A disabled account is signed out everywhere right away. (A role change reaches an open session on its next refresh, within 15 min.)
     if (status !== 'active') await client.query('update refresh_tokens set revoked_at = now() where user_id = $1 and revoked_at is null', [id])
@@ -135,21 +141,23 @@ usersRouter.post('/:id/reset-password', async (req, res) => {
 // The Director invites by email. The person opens the link, chooses a password and is signed in (see /api/auth/accept-invite).
 
 const inviteBody = z.object({
-  name: z.string().trim().min(2).max(100),
+  firstName: z.string().trim().min(1).max(60),
+  lastName: z.string().trim().min(1).max(60),
   email: z.string().trim().toLowerCase().email().max(254),
   role: z.enum(['director', 'assistant']).default('assistant'),
+  pages: pagesList.default([]), // only used for an Assistant; a Director always has every page
 })
 const newToken = () => randomBytes(32).toString('base64url')
 export const hashToken = (token: string) => createHash('sha256').update(token).digest('hex')
 
-const INVITE_COLUMNS = 'id, email, full_name as name, role, expires_at as "expiresAt", created_at as "createdAt"'
+const INVITE_COLUMNS = 'id, email, full_name as name, role, pages, (select u.full_name from users u where u.id = invited_by) as "invitedBy", expires_at as "expiresAt", created_at as "createdAt"'
 
 /** Sends the email. Never throws: if email cannot be sent, the Director gets the link to pass on by hand. */
-async function deliver(inv: { id: string; email: string; name: string; role: string; expiresAt: Date }, token: string, inviter: string) {
-  const link = `${appUrl()}/accept-invite#${token}`
+async function deliver(inv: { id: string; email: string; name: string; role: string; pages: string[] | null; expiresAt: Date }, token: string, inviter: string) {
+  const link = `${appUrl()}/invitation#${token}` // the token is after the #, so the browser never sends it to a server until the person clicks Accept
   if (!mailEnabled) return { emailSent: false, reason: 'SMTP_NOT_CONFIGURED', link }
   try {
-    await sendInviteEmail({ to: inv.email, name: inv.name, inviter, role: inv.role, link, expiresAt: inv.expiresAt })
+    await sendInviteEmail({ to: inv.email, name: inv.name, inviter, role: inv.role, pages: inv.pages, link, expiresAt: inv.expiresAt })
     console.log(`[mail] invitation sent to ${inv.email}`)
     return { emailSent: true as const }
   } catch (err) {
@@ -168,7 +176,9 @@ usersRouter.get('/invitations', async (_req, res) => {
 usersRouter.post('/invite', async (req, res) => {
   const body = inviteBody.safeParse(req.body)
   if (!body.success) return fail(res, 400, 'BAD_REQUEST', 'Name, a valid email and a role are required')
-  const { name, email, role } = body.data
+  const { firstName, lastName, email, role } = body.data
+  const name = `${firstName} ${lastName}`
+  const pages = role === 'director' ? null : body.data.pages
   const token = newToken()
   const expiresAt = new Date(Date.now() + env.INVITE_DAYS * 24 * 60 * 60 * 1000)
   const client = await pool.connect()
@@ -178,12 +188,12 @@ usersRouter.post('/invite', async (req, res) => {
     if (exists.rowCount) { await client.query('rollback'); return fail(res, 409, 'EMAIL_TAKEN', 'This email already has an account') }
     await client.query('update user_invitations set revoked_at = now() where lower(email) = $1 and accepted_at is null and revoked_at is null', [email])
     const { rows } = await client.query(
-      `insert into user_invitations (email, full_name, role, token_hash, invited_by, expires_at) values ($1,$2,$3,$4,$5,$6) returning ${INVITE_COLUMNS}`,
-      [email, name, role, hashToken(token), req.user!.sub, expiresAt],
+      `insert into user_invitations (email, full_name, role, pages, token_hash, invited_by, expires_at) values ($1,$2,$3,$4,$5,$6,$7) returning ${INVITE_COLUMNS}`,
+      [email, name, role, pages, hashToken(token), req.user!.sub, expiresAt],
     )
     await client.query('commit')
     console.log(`[users] ${req.user!.code} invited ${email} as ${role}`)
-    const sent = await deliver({ id: rows[0].id, email, name, role, expiresAt }, token, req.user!.name)
+    const sent = await deliver({ id: rows[0].id, email, name, role, pages, expiresAt }, token, req.user!.name)
     res.status(201).json({ invitation: rows[0], ...sent })
   } catch (err) {
     await client.query('rollback').catch(() => undefined)
@@ -203,7 +213,7 @@ usersRouter.post('/invitations/:id/resend', async (req, res) => {
     [String(req.params.id), hashToken(token), expiresAt],
   )
   if (!rows[0]) return fail(res, 404, 'NOT_FOUND', 'Invitation not found or already used')
-  const sent = await deliver({ id: rows[0].id, email: rows[0].email, name: rows[0].name, role: rows[0].role, expiresAt }, token, req.user!.name)
+  const sent = await deliver({ id: rows[0].id, email: rows[0].email, name: rows[0].name, role: rows[0].role, pages: rows[0].pages, expiresAt }, token, req.user!.name)
   res.json({ invitation: rows[0], ...sent })
 })
 

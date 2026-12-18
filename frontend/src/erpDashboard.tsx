@@ -83,7 +83,7 @@ export function Dashboard({ store, userName, go, create, open }: { store: Store;
     <div className="grid grid-cols-1 gap-3 min-[440px]:grid-cols-2 xl:grid-cols-4">
       {metrics.map(([label, value, icon, route, note, color]) => <button type="button" onClick={() => go(route)} key={label} className={`${card} group flex min-w-0 flex-col p-3.5 text-left hover:border-[#CDBBFF] sm:p-4`}>
         <span className="flex w-full items-center justify-between gap-2"><span className={`grid size-9 place-items-center rounded-lg ${color}`}><Icon name={icon}/></span><Icon name="upRight" className="size-4 text-erp-muted group-hover:text-erp-primary"/></span>
-        <span className="mt-2.5 text-sm font-medium text-erp-muted">{label}</span><span className="mt-0.5 text-[24px] leading-7 font-semibold tracking-[-0.045em] tabular-nums">{value}</span><span className="mt-1 text-sm text-erp-muted">{note}</span>
+        <span className="mt-3 flex w-full items-end justify-between gap-3"><span className="min-w-0 text-base leading-5 font-semibold text-erp-text">{label}</span><span className="shrink-0 whitespace-nowrap text-[28px] leading-8 font-semibold tracking-[-0.045em] tabular-nums">{value}</span></span><span className="mt-1.5 text-left text-sm text-erp-muted">{note}</span>
       </button>)}
     </div>
 
