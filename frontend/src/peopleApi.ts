@@ -24,8 +24,8 @@ export function mergeRows(current: Entry[], incoming: PersonRow[]): Entry[] {
   return [...byId.values()]
 }
 
-/** A page that is opened shows grey skeleton boxes for at least this long, even when the data is already there. */
-const MIN_SKELETON_MS = 3000
+/** Grey skeleton boxes show only while the first data is really on its way: no artificial minimum time any more. */
+const MIN_SKELETON_MS = 0
 type PageOf<T> = { items: T[]; total: number; page: number; pageSize: number; pages: number }
 
 /** One list page: current page, search and status filter. Search is sent to the server after a short pause. `extra` (a string that changes when other filters change, e.g. a date range) refetches. */

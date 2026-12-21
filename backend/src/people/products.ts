@@ -14,6 +14,7 @@ const write = writeLimit()
 const SUPPLIERS = (agg: string) => `(select ${agg} from product_suppliers ps join suppliers s on s.id = ps.supplier_id where ps.product_id = p.id)`
 const COLUMNS = `p.code as id, p.sku, p.name, coalesce(p.category_text, '') as category, p.unit, initcap(p.status::text) as status,
   p.selling_price::float8 as price, p.selling_price::float8 as cost, p.min_stock::float8 as minimum, p.stock_qty::float8 as stock, p.reserved::float8 as reserved, coalesce(p.description, '') as description,
+  coalesce(p.base_name, p.name) as "baseName", p.color, p.color_hex as "colorHex",
   coalesce(${SUPPLIERS('array_agg(s.code order by s.company_name)')}, '{}') as "supplierIds",
   coalesce(${SUPPLIERS("string_agg(s.company_name, ', ' order by s.company_name)")}, '') as suppliers,
   p.avatar_seed as "avatarSeed", p.avatar_image as "avatarImage", p.version, p.created_at as "createdAt"`
@@ -22,17 +23,23 @@ const LIGHT = COLUMNS.replace('p.avatar_image as "avatarImage", ', '')
 const body = z.object({
   name: text(150).min(1),
   sku: text(60).min(1),
-  category: text(80).min(1),
+  category: text(80).optional(), // products have no category any more: when it is left out, the stored one is kept
   price: z.number().min(0).max(10_000_000),
-  unit: z.enum(['Piece', 'Meter', 'Roll', 'Box', 'Kilogram']),
+  unit: z.enum(['Piece', 'Meter', 'Roll', 'Box', 'Kilogram']).default('Piece'),
   status: z.enum(['Active', 'Inactive']).default('Active'),
-  minimum: z.number().min(0).max(10_000_000).default(0),
-  reserved: z.number().min(0).max(10_000_000).default(0),
+  // The form has ONE stock field: how many we have. Minimum / reserved are no longer typed (when left out, the stored values are kept).
+  stock: z.number().min(0).max(10_000_000).optional(),
+  minimum: z.number().min(0).max(10_000_000).optional(),
+  reserved: z.number().min(0).max(10_000_000).optional(),
   description: text(500).default(''),
   avatarSeed: text(80).nullable().optional(),
   avatarImage,
+  // optional colour: the product is then saved as its own row, named "<name> · <colour>", so the same product in another colour is separate stock
+  color: text(40).nullable().optional(),
+  colorHex: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional(),
 })
-const BAD = 'Name, SKU, category, unit price and unit are required'
+const colored = (name: string, color?: string | null) => (color ? `${name} · ${color}` : name)
+const BAD = 'Name, SKU and unit price are required'
 const isDuplicate = (err: unknown) => (err as { code?: string }).code === '23505'
 const SKU_TAKEN = 'That SKU is already in use.'
 
@@ -71,9 +78,10 @@ productsRouter.post('/', write, needs(['Products']), async (req, res) => {
   try {
     await client.query('begin')
     const ins = await client.query(
-      `insert into products (sku, name, category_text, unit, selling_price, status, min_stock, reserved, description, avatar_seed, avatar_image, stage, accepted_at, created_by)
-       values ($1,$2,$3,$4,$5,lower($6)::record_status,$7,$8,nullif($9,''),$10,$11,'accepted',now(),$12) returning id, code`,
-      [d.sku, d.name, d.category, d.unit, d.price, d.status, d.minimum, d.reserved, d.description, d.avatarSeed ?? null, d.avatarImage ?? null, req.user!.sub])
+      `insert into products (sku, name, category_text, unit, selling_price, status, min_stock, reserved, description, avatar_seed, avatar_image, stage, accepted_at, created_by, stock_qty, base_name, color, color_hex)
+       values ($1,$2,$3,$4,$5,lower($6)::record_status,$7,$8,nullif($9,''),$10,$11,'accepted',now(),$12,$13,$14,$15,$16) returning id, code`,
+      [d.sku, colored(d.name, d.color), d.category ?? null, d.unit, d.price, d.status, d.minimum ?? 0, d.reserved ?? 0, d.description, d.avatarSeed ?? null, d.avatarImage ?? null, req.user!.sub, d.stock ?? 0, d.name, d.color ?? null, d.color ? d.colorHex ?? null : null])
+    if (d.stock) await client.query("insert into stock_movements (product_id, qty, type, reference, created_by) values ($1,$2,'Adjustment in','Opening stock',$3)", [ins.rows[0].id, d.stock, req.user!.sub])
     if (d.supplier) await client.query('insert into product_suppliers (product_id, supplier_id) select $1, id from suppliers where code = $2', [ins.rows[0].id, d.supplier])
     await client.query('commit')
     console.log(`[products] ${req.user!.code} created ${ins.rows[0].code}`)
@@ -91,21 +99,36 @@ productsRouter.patch('/:code', write, needs(['Products']), async (req, res) => {
   if (!b.success) return fail(res, 400, 'BAD_REQUEST', BAD)
   const d = b.data
   const code = String(req.params.code)
+  const client = await pool.connect()
   try {
-    const upd = await query(
-      `update products set sku=$1, name=$2, category_text=$3, unit=$4, selling_price=$5, status=lower($6)::record_status, min_stock=$7, reserved=$8, description=nullif($9,''),
-              avatar_seed = coalesce($10, avatar_seed),
+    await client.query('begin')
+    const upd = await client.query(
+      `update products set sku=$1, name=$2, category_text=coalesce($3, category_text), unit=$4, selling_price=$5, status=lower($6)::record_status,
+              min_stock=coalesce($7, min_stock), reserved=coalesce($8, reserved), description=nullif($9,''),
+              avatar_seed = coalesce($10, avatar_seed), base_name=$15, color=$16, color_hex=$17,
               avatar_image = case when $12::boolean then $11 else avatar_image end,
               version = version + 1, updated_at = now()
-        where code = $13 and version = $14 returning code`,
-      [d.sku, d.name, d.category, d.unit, d.price, d.status, d.minimum, d.reserved, d.description, d.avatarSeed ?? null, d.avatarImage ?? null, d.avatarImage !== undefined, code, d.version])
-    if (upd.rows[0]) { console.log(`[products] ${req.user!.code} updated ${code}`); return res.json({ row: await one(code) }) }
+        where code = $13 and version = $14 returning id, stock_qty::float8 as before`,
+      [d.sku, colored(d.name, d.color), d.category ?? null, d.unit, d.price, d.status, d.minimum ?? null, d.reserved ?? null, d.description, d.avatarSeed ?? null, d.avatarImage ?? null, d.avatarImage !== undefined, code, d.version, d.name, d.color ?? null, d.color ? d.colorHex ?? null : null])
+    if (upd.rows[0]) {
+      // the stock typed in the form is the new quantity: the difference is written as one movement so the history stays true
+      const { id, before } = upd.rows[0] as { id: string; before: number }
+      if (d.stock !== undefined && d.stock !== before) {
+        await client.query('update products set stock_qty = $2 where id = $1', [id, d.stock])
+        await client.query('insert into stock_movements (product_id, qty, type, reference, created_by) values ($1,$2,$3,$4,$5)', [id, d.stock - before, d.stock > before ? 'Adjustment in' : 'Adjustment out', 'Edited in the product form', req.user!.sub])
+      }
+      await client.query('commit')
+      console.log(`[products] ${req.user!.code} updated ${code}`)
+      return res.json({ row: await one(code) })
+    }
+    await client.query('rollback')
     const exists = (await query('select 1 from products where code = $1', [code])).rows.length > 0
     return exists ? fail(res, 409, 'VERSION_CONFLICT', 'This record was changed by someone else. Reload and try again.') : fail(res, 404, 'NOT_FOUND', 'Not found')
   } catch (err) {
+    await client.query('rollback').catch(() => undefined)
     if (isDuplicate(err)) return fail(res, 409, 'SKU_TAKEN', SKU_TAKEN)
     dbError(res, err, 'products update')
-  }
+  } finally { client.release() }
 })
 
 // PUT /api/products/:code/suppliers  { suppliers: ["SUP-001", ...] }  -> the product is assigned to exactly these suppliers (an empty list = none)

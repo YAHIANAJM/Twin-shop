@@ -8,6 +8,7 @@ import { employeesRouter } from './people/employees'
 import { clientsRouter, suppliersRouter } from './people/parties'
 import { productsRouter } from './people/products'
 import { deliveriesRouter } from './sales/deliveries'
+import { materialsRouter } from './sales/materials'
 import { stockRouter } from './sales/stock'
 import { usersRouter } from './users/routes'
 import { env } from './config/env'
@@ -32,6 +33,8 @@ app.use(helmet())
 app.use(cors({ origin: env.CORS_ORIGIN, credentials: true })) // credentials: lets the browser send the refresh cookie
 // clients, suppliers, employees and products may carry a small uploaded picture
 for (const path of ['/api/clients', '/api/suppliers', '/api/employees', '/api/products']) app.use(path, express.json({ limit: '200kb' }))
+// a purchase may carry the supplier's quote (up to 3 MB as a file): room for it on this route only (serverless platforms cap bodies at 4.5 MB)
+app.use('/api/materials', express.json({ limit: '4400kb' }))
 app.use(express.json())
 app.use(cookieParser())
 
@@ -52,6 +55,7 @@ app.use('/api/employees', employeesRouter)
 app.use('/api/products', productsRouter)
 app.use('/api/deliveries', deliveriesRouter)
 app.use('/api/stock', stockRouter)
+app.use('/api/materials', materialsRouter)
 app.use('/api/assistant', assistantRouter)
 
 

@@ -49,7 +49,7 @@ export const control = 'min-h-10 w-full min-w-0 rounded-lg border border-erp-lin
 export const flat = 'grid size-11 shrink-0 place-items-center rounded-lg text-erp-muted hover:bg-erp-bg'
 export const card = 'rounded-2xl border border-erp-line bg-white'
 export function Badge({ value }: { value: string }) {
-  const color = /^(Paid|Active|Confirmed|Delivered|Approved|Present|In stock|Locked)$/.test(value) ? 'bg-[#e7f2ed] text-[#21604d]' : /Overdue|Absent|Low stock/.test(value) ? 'bg-[#fcebed] text-[#9b3545]' : /Partially|Late|Unpaid|Pending|On the way/.test(value) ? 'bg-[#fff2de] text-[#794b13]' : 'bg-[#edf0f5] text-[#45556e]'
+  const color = /^(Paid|Active|Confirmed|Delivered|Approved|Present|In stock|Locked)$/.test(value) ? 'bg-[#e7f2ed] text-[#21604d]' : /Overdue|Absent|Out of stock/.test(value) ? 'bg-[#fcebed] text-[#9b3545]' : /Partially|Late|Unpaid|Pending|On the way/.test(value) ? 'bg-[#fff2de] text-[#794b13]' : 'bg-[#edf0f5] text-[#45556e]'
   return <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-1 text-xs font-semibold ${color}`}><span className="size-1.5 rounded-full bg-current"/>{value}</span>
 }
 

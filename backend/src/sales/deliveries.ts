@@ -50,6 +50,18 @@ async function insertLines(client: import('pg').PoolClient, deliveryId: string, 
   return null
 }
 
+/** A delivery may not ask for more of a product than the stock holds: returns the message of the first product that is short (nothing if all is available). */
+async function shortage(client: import('pg').PoolClient, lines: z.infer<typeof body>['lines']): Promise<string | null> {
+  const want = new Map<string, number>()
+  for (const l of lines) want.set(l.product, (want.get(l.product) ?? 0) + l.qty)
+  const { rows } = await client.query('select code, name, stock_qty::float8 as stock from products where code = any($1::text[])', [[...want.keys()]])
+  for (const r of rows as { code: string; name: string; stock: number }[]) {
+    const have = Math.max(0, r.stock)
+    if (have < (want.get(r.code) ?? 0)) return have <= 0 ? `${r.name} is out of stock.` : `Not enough stock of ${r.name}: only ${have} in stock.`
+  }
+  return null
+}
+
 // GET /api/deliveries?page&pageSize&q&status&client&from&to
 deliveriesRouter.get('/', read, needs(['Deliveries']), async (req, res) => {
   const p = listQuery.safeParse(req.query)
@@ -85,6 +97,8 @@ deliveriesRouter.post('/', write, needs(['Deliveries']), async (req, res) => {
     await client.query('begin')
     const c = await client.query("select id from clients where code = $1 and status = 'active'", [d.client])
     if (!c.rows[0]) { await client.query('rollback'); return fail(res, 400, 'BAD_CLIENT', 'Choose an active client') }
+    const short = await shortage(client, d.lines)
+    if (short) { await client.query('rollback'); return fail(res, 409, 'NOT_ENOUGH_STOCK', short) }
     const ins = await client.query('insert into deliveries (client_id, delivery_date, delivery_time, discount_percent, notes, created_by) values ($1,$2,nullif($3,\'\')::time,$4,nullif($5,\'\'),$6) returning id, code', [c.rows[0].id, d.date, d.time, d.discount, d.notes, req.user!.sub])
     const missing = await insertLines(client, ins.rows[0].id, d.lines)
     if (missing) { await client.query('rollback'); return fail(res, 400, 'BAD_PRODUCT', `Unknown product ${missing}`) }
@@ -112,6 +126,8 @@ deliveriesRouter.patch('/:code', write, needs(['Deliveries']), async (req, res) 
     if (cur.version !== d.version) { await client.query('rollback'); return fail(res, 409, 'VERSION_CONFLICT', 'This delivery was changed by someone else. Reload and try again.') }
     const c = await client.query("select id from clients where code = $1 and status = 'active'", [d.client])
     if (!c.rows[0]) { await client.query('rollback'); return fail(res, 400, 'BAD_CLIENT', 'Choose an active client') }
+    const short = await shortage(client, d.lines)
+    if (short) { await client.query('rollback'); return fail(res, 409, 'NOT_ENOUGH_STOCK', short) }
     await client.query("update deliveries set client_id=$1, delivery_date=$2, delivery_time=nullif($3,'')::time, discount_percent=$4, notes=nullif($5,''), version=version+1, updated_at=now() where id=$6", [c.rows[0].id, d.date, d.time, d.discount, d.notes, cur.id])
     await client.query('delete from delivery_lines where delivery_id = $1', [cur.id])
     const missing = await insertLines(client, cur.id, d.lines)
@@ -139,7 +155,7 @@ deliveriesRouter.post('/:code/deliver', write, needs(['Deliveries']), async (req
     const products = (await client.query('select id, code, name, stock_qty::float8 as stock, reserved::float8 as reserved from products where id = any($1::uuid[]) order by id for update', [need.map((n) => n.product_id)])).rows
     for (const n of need) {
       const p = products.find((x) => x.id === n.product_id)!
-      if (p.stock - p.reserved < n.qty) { await client.query('rollback'); return fail(res, 409, 'NOT_ENOUGH_STOCK', `Not enough available stock for ${p.name}.`) }
+      if (p.stock < n.qty) { await client.query('rollback'); return fail(res, 409, 'NOT_ENOUGH_STOCK', `Not enough stock of ${p.name}: only ${p.stock} in stock.`) }
     }
     for (const n of need) {
       await client.query('update products set stock_qty = stock_qty - $2, version = version + 1, updated_at = now() where id = $1', [n.product_id, n.qty])

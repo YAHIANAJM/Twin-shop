@@ -1,0 +1,29 @@
+import { api } from './auth/AuthContext'
+import type { Entry } from './erpData'
+
+// Materials (what we buy from suppliers) and their purchases: the real API / database.
+export type MaterialRow = Entry & { id: string; name: string; unit: string; stock: number; unitCost: number; value: number; supplier: string; lastPurchase: string }
+export type Purchase = { id: string; date: string; supplier: string; qty: number; unit: string; unitPrice: number; total: number; hasQuote: boolean; quoteName: string; notes: string }
+export type PurchaseInput = { material: string; unit: string; supplier?: string; qty: number; unitPrice: number; date: string; notes: string; quoteName?: string; quoteData?: string }
+type Page = { items: MaterialRow[]; total: number; page: number; pageSize: number; pages: number }
+
+export const listMaterials = (p: { page: number; pageSize: number; q: string }) => api<Page>(`/api/materials?${new URLSearchParams({ page: String(p.page), pageSize: String(p.pageSize), q: p.q })}`)
+export const lookupMaterials = () => api<{ items: { id: string; name: string; unit: string }[] }>('/api/materials/lookup').then((r) => r.items)
+export const listPurchases = (code: string) => api<{ items: Purchase[] }>(`/api/materials/${encodeURIComponent(code)}/purchases`).then((r) => r.items)
+export const getQuote = (code: string) => api<{ name: string; data: string }>(`/api/materials/purchases/${encodeURIComponent(code)}/quote`)
+export const createPurchase = (input: PurchaseInput) => api<{ purchase: { id: string; material: string } }>('/api/materials/purchases', { method: 'POST', body: JSON.stringify(input) }).then((r) => r.purchase)
+
+/** Reads a file as a data URL (what the server stores for the supplier's quote). */
+export const readAsDataUrl = (file: File) => new Promise<string>((resolve, reject) => {
+  const reader = new FileReader()
+  reader.onload = () => resolve(String(reader.result))
+  reader.onerror = () => reject(new Error('The file could not be read.'))
+  reader.readAsDataURL(file)
+})
+
+/** Opens a stored quote in a new tab. */
+export async function openQuote(code: string) {
+  const q = await getQuote(code)
+  const blob = await (await fetch(q.data)).blob()
+  window.open(URL.createObjectURL(blob), '_blank', 'noopener')
+}

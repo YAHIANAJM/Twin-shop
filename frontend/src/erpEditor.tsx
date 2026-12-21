@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { createDelivery, createMovement, updateDelivery } from './deliveriesApi'
-import { amount, cash, day, expenseCategories, linked, nameOf, next, offset, paid, pretty, remaining, roles, round, stock, type Bill, type Delivery, type Entry, type InvoiceItem, type Key, type Line, type Store } from './erpData'
+import { toast } from './erpToast'
+import { amount, cash, day, expenseCategories, linked, nameOf, next, noteLeft, offset, openNotes, paid, pretty, remaining, roles, round, stock, type Bill, type Delivery, type Entry, type InvoiceItem, type Key, type Line, type Store } from './erpData'
 import { Field, Icon, Modal, button, control, flat, primary } from './erpUI'
 import InvoiceSheet, { billStatus, buildSheet } from './InvoicePreview'
 import { ReceiptTicket } from './PaymentReceipt'
@@ -8,15 +9,17 @@ import { ReceiptTicket } from './PaymentReceipt'
 const methods = ['Bank transfer', 'Cash', 'Check', 'Card']
 const attendanceStatuses = ['Present', 'Absent', 'Late', 'On Leave']
 const prefixes: Partial<Record<Key, string>> = { clients:'CL',suppliers:'SUP',products:'PR',categories:'CAT',expenses:'EXP',employees:'EMP',users:'USR',attendance:'ATT',payroll:'PRL',movements:'STK' }
-export type EditState = { key: Key; id?: string; party?: string; invoice?: string; links?: string[]; date?: string; bulk?: boolean; scan?: boolean; auto?: boolean }
-type Props = { store: Store; edit: EditState; close: () => void; commit: (store: Store, name: string, detail: string) => void; workspace?: string }
-export default function Editor({ store, edit, close, commit, workspace = 'Twin Shop' }: Props) {
+export type EditState = { key: Key; id?: string; party?: string; invoice?: string; links?: string[]; date?: string; bulk?: boolean; scan?: boolean; adjust?: boolean }
+type Props = { store: Store; edit: EditState; close: () => void; commit: (store: Store, name: string, detail: string) => void; workspace?: string; notify?: (text: string) => void }
+export default function Editor({ store, edit, close, commit, workspace = 'Twin Shop', notify }: Props) {
   const key = edit.key === 'stock' ? 'movements' : edit.key
   const existing = 'id' in edit ? (store[key] as {id:string}[]).find((e) => e.id === edit.id) : undefined
   const record = existing as Entry | undefined
   const note = key === 'deliveries' ? existing as Delivery | undefined : undefined
   const bill = key === 'invoices' ? existing as Bill | undefined : undefined
-  const [party, setParty] = useState(note?.party ?? bill?.party ?? edit.party ?? '')
+  // payments: the client is picked first; when the form opens from an invoice or a delivery note, its client is already there
+  const presetParty = key === 'payments' ? (store.invoices.find((b) => b.id === edit.invoice)?.party ?? store.deliveries.find((d) => d.id === edit.invoice)?.party) : undefined
+  const [party, setParty] = useState(note?.party ?? bill?.party ?? edit.party ?? presetParty ?? '')
   const [lines, setLines] = useState<Line[]>(note?.lines ?? [{ product: '', qty: 1, price: 0 }])
   const [discount, setDiscount] = useState(note?.discount ?? 0)
   const [kind, setKind] = useState<string>(bill?.type ?? (key === 'movements' ? 'Purchase receipt' : 'Sales'))
@@ -37,7 +40,7 @@ export default function Editor({ store, edit, close, commit, workspace = 'Twin S
   const [payMethod, setPayMethod] = useState(methods[0])
   const [payRef, setPayRef] = useState('')
   const [payNotes, setPayNotes] = useState('')
-  const [error, setError] = useState('')
+  const setError = (message: string) => { if (message) toast(message, true) } // errors show as a toast, never inside the form
   const [saving, setSaving] = useState(false)
   const [file, setFile] = useState<File>()
   const [preview, setPreview] = useState('')
@@ -46,6 +49,9 @@ export default function Editor({ store, edit, close, commit, workspace = 'Twin S
     const url = URL.createObjectURL(file); setPreview(url); return () => URL.revokeObjectURL(url)
   }, [file])
   const validBill = store.invoices.find((b) => b.id === billId)
+  const validNote = validBill ? undefined : store.deliveries.find((d) => d.id === billId && !linked(store, d.id)) // a delivery note paid on its own
+  const dueNow = validBill ? remaining(store, validBill) : validNote ? noteLeft(store, validNote) : 0
+  const payOptions = [...store.invoices.filter((b) => b.type === 'Sales' && (!party || b.party === party) && remaining(store, b) > 0), ...openNotes(store, party)]
   const old = (name: string) => record?.[name] ?? ''
   const field = (label: string, node: ReactNode) => <Field label={label}>{node}</Field>
   const text = (name: string, label: string, required = false, type = 'text', defaultValue = old(name)) => field(label, <input className={control} name={name} type={type} defaultValue={defaultValue} required={required}/>)
@@ -64,7 +70,22 @@ export default function Editor({ store, edit, close, commit, workspace = 'Twin S
   const grid = (children: ReactNode) => <div className="grid gap-3 sm:grid-cols-2">{children}</div>
   const changeItem = (index: number, update: Partial<InvoiceItem>) => setItems((prior) => prior.map((item, i) => i === index ? { ...item, ...update } : item))
   const itemsTotal = round(items.reduce((n, i) => n + i.qty * i.price, 0))
-  const changeLine = (index: number, update: Partial<Line>) => setLines((prior) => prior.map((line, i) => i === index ? { ...line, ...update } : line))
+  // A delivery cannot ask for more of a product than the stock holds: a red message says so while the quantity is typed (and the save is refused).
+  const shortOf = (all: Line[], only?: string) => {
+    const want = new Map<string, number>()
+    for (const l of all) if (l.product) want.set(l.product, (want.get(l.product) ?? 0) + (l.qty || 0))
+    for (const [id, qty] of want) {
+      if (only && id !== only) continue
+      const have = stock(store, id), name = nameOf(store, id)
+      if (qty > have) return have <= 0 ? `${name} is out of stock.` : `Not enough stock of ${name}: only ${have} in stock.`
+    }
+    return ''
+  }
+  const changeLine = (index: number, update: Partial<Line>) => {
+    const next = lines.map((line, i) => i === index ? { ...line, ...update } : line)
+    setLines(next)
+    if (key === 'deliveries' && ('qty' in update || 'product' in update)) { const message = shortOf(next, next[index].product); if (message) notify?.(message) }
+  }
   let fields: ReactNode
   if (key === 'deliveries') fields = <>
     {grid(<>{partySelect(store.clients, 'Client')}{dateInput()}{text('time','Time',false,'time',String(note?.time ?? ''))}{field('Related sales invoice', <select className={control} value={billId || linked(store, deliveryId)?.id || ''} disabled={!party || !!linked(store, deliveryId)} onChange={(e) => setBillId(e.target.value)}>{option('', 'None')}{store.invoices.filter((b) => b.type === 'Sales' && b.party === party).map((b) => option(b.id,b.id))}</select>)}</>)}
@@ -90,7 +111,6 @@ export default function Editor({ store, edit, close, commit, workspace = 'Twin S
     <UploadTile wide file={file} onFile={setFile} preview={preview} label="Scanned invoice" hint="Photo, scan or PDF of the paper invoice"/>
   </>
   else if (key === 'invoices') fields = <>
-    {edit.auto && !bill && <p role="status" className="rounded-lg bg-erp-bg p-2.5 text-sm font-medium">Filled in from the delivery you just saved. Press Save to create the invoice, or Cancel to skip it: nothing is kept as a draft.</p>}
     {partySelect(store.clients, 'Client')}
     <div className="grid grid-cols-2 gap-3">
       {field('Date', <input className={control} name="date" type="date" required value={issue} onChange={(e) => setIssue(e.target.value)}/>)}{field('Due date', <input className={control} name="due" type="date" required value={due} onChange={(e) => setDue(e.target.value)}/>)}</div>
@@ -111,14 +131,15 @@ export default function Editor({ store, edit, close, commit, workspace = 'Twin S
     {field('Notes', <textarea className={control} name="notes" rows={3} placeholder="e.g. Pay by bank transfer within 14 days." value={notes} onChange={(e) => setNotes(e.target.value)}/>)}
   </>
   else if (key === 'payments') fields = <>
-    {field('Allocate to invoice', <select required value={billId} className={control} onChange={(e) => setBillId(e.target.value)}>{option('','Select an open invoice')}{store.invoices.filter((b) => remaining(store,b) > 0).map((b) => option(b.id,`${b.id} · ${nameOf(store,b.party)} · ${cash(remaining(store,b))} due`))}</select>)}
-    {validBill && <div className="rounded-lg bg-erp-bg p-3 text-sm"><strong>{nameOf(store,validBill.party)}</strong> · {validBill.type} invoice · Outstanding: {cash(remaining(store,validBill))}</div>}
+    {field('Client', <select required className={control} value={party} onChange={(e) => { setParty(e.target.value); setBillId('') }}>{option('', 'Select a client')}{store.clients.map((c) => option(c.id, String(c.name)))}</select>)}
+    {field('Pay', <select required value={billId} className={control} disabled={!party} onChange={(e) => setBillId(e.target.value)}>{option('', party ? (payOptions.length ? 'Select a delivery note (BL) or an invoice' : 'Nothing is waiting for payment') : 'Select a client first')}{payOptions.map((o) => 'lines' in o ? option(o.id, `${o.id} · delivery note · ${cash(noteLeft(store, o))} due`) : option(o.id, `${o.id} · invoice · ${cash(remaining(store, o))} due`))}</select>)}
+    {(validBill || validNote) && <div className="rounded-lg bg-erp-bg p-3 text-sm"><strong>{nameOf(store, validBill?.party ?? validNote?.party)}</strong> · {validBill ? 'Invoice' : 'Delivery note (BL)'} · Outstanding: {cash(dueNow)}</div>}
     <div className="grid grid-cols-[9.5rem_minmax(0,1fr)] gap-3">
       <UploadTile file={file} onFile={setFile} preview={preview} label="Proof of payment" hint="Check, slip or receipt photo"/>
       <div className="grid content-start gap-3">{field('Payment method', <select className={control} name="method" value={payMethod} onChange={(e) => setPayMethod(e.target.value)}>{methods.map((m) => option(m,m))}</select>)}{field('Reference number', <input className={control} name="reference" value={payRef} onChange={(e) => setPayRef(e.target.value)}/>)}</div>
     </div>
     <div className="grid grid-cols-2 gap-3">{field('Date', <input className={control} name="date" type="date" required value={payDate} onChange={(e) => setPayDate(e.target.value)}/>)}{field('Payment amount', <input className={control} name="total" type="number" required min="0.01" step=".01" value={payAmount} onChange={(e) => setPayAmount(e.target.value)}/>)}</div>
-    {related('delivery','Related Delivery',store.deliveries.filter((d) => validBill?.links.includes(d.id)).map((d) => ({id:d.id,name:d.id})),true)}
+    {validBill && related('delivery','Related Delivery',store.deliveries.filter((d) => validBill.links.includes(d.id)).map((d) => ({id:d.id,name:d.id})),true)}
     {field('Notes', <textarea name="notes" className={control} rows={2} value={payNotes} onChange={(e) => setPayNotes(e.target.value)}/>)}
   </>
   else if (key === 'movements') fields = <>
@@ -129,7 +150,7 @@ export default function Editor({ store, edit, close, commit, workspace = 'Twin S
   else if (key === 'clients' || key === 'suppliers') fields = <>{text('name','Company name',true)}{grid(<>{text('contact','Contact person',true)}{text('phone','Phone',false,'tel')}{text('address','Address')}{select('status','Status',['Active','Inactive'])}</>)}</>
   else if (key === 'products') fields = <>{grid(<>{text('name','Product name',true)}{text('sku','SKU',true)}{related('category','Category',store.categories)}{related('supplier','Supplier',store.suppliers,true)}{number('cost','Purchase price')}{number('price','Selling price')}{select('unit','Unit',['Piece','Meter','Roll','Box','Kilogram'])}{select('status','Status',['Active','Inactive'])}{number('minimum','Minimum stock',old('minimum') || 0,0,'1')}{number('reserved','Reserved stock',old('reserved') || 0,0,'1')}</>)}{text('description','Description')}{attachment('Product image (optional)','image/*')}{preview && <img src={preview} alt="Selected product image" className="size-20 rounded-lg object-cover" onError={(e) => {e.currentTarget.hidden = true}}/>}</>
   else if (key === 'expenses') fields = <>{text('description','Description',true)}{grid(<>{select('category','Category',expenseCategories)}{number('total','Amount',old('total'),0.01)}{dateInput()}{select('method','Payment method',methods)}{select('status','Payment status',['Paid','Unpaid'])}</>)}{attachment('Receipt attachment (optional)')}</>
-  else if (key === 'employees') fields = <>{text('name','Full name',true)}{grid(<>{text('cin','CIN (national ID card)',true)}{text('phone','Phone',false,'tel')}{text('position','Position',true)}{text('department','Department',true)}{dateInput('date','Employment date')}{number('rate','Salary per day (USD)')}{select('status','Status',['Active','Inactive'])}</>)}{attachment('Employee document (optional)')}</>
+  else if (key === 'employees') fields = <>{text('name','Full name',true)}{grid(<>{text('cin','CIN (national ID card)',true)}{text('phone','Phone',false,'tel')}{text('position','Position',true)}{text('department','Department',true)}{dateInput('date','Employment date')}{number('rate','Salary per day (DH)')}{select('status','Status',['Active','Inactive'])}</>)}{attachment('Employee document (optional)')}</>
   else if (key === 'attendance') fields = <>
     {edit.bulk ? <fieldset className="grid gap-0.5"><legend className="text-sm font-semibold">Employees</legend>{store.employees.filter((e) => e.status === 'Active').map((e) => <label key={e.id} className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" name="employees" className="size-4" value={e.id}/>{e.name}</label>)}</fieldset> : related('employee','Employee',store.employees,false,old('employee') || edit.party)}
     {grid(<>{dateInput()}{select('status','Attendance status',attendanceStatuses)}{number('overtime','Overtime hours',old('overtime') || 0)}{select('approval','Approval status',['Pending','Approved'])}</>)}
@@ -148,9 +169,13 @@ export default function Editor({ store, edit, close, commit, workspace = 'Twin S
     const fileLink = () => file ? URL.createObjectURL(file) : record?.fileUrl?.toString()
     if (key === 'deliveries') {
       if (!store.clients.some((c) => c.id === party) || lines.some((l) => !l.product || l.qty < 1)) return fail('Select a client and valid products.')
+      const short = shortOf(lines)
+      if (short) return fail(short)
       const invoice = linked(store, deliveryId) ?? validBill
       if (invoice && (invoice.party !== party || invoice.type !== 'Sales')) return fail('The invoice must belong to this client.')
       if (note?.confirmed) return fail('Delivered deliveries cannot be edited.')
+      if (note && !invoice && noteLeft(store, note) < 0) return fail('This delivery already has more payments than its amount.')
+      if (note && !invoice && round(amount(note) - noteLeft(store, note)) > total) return fail('This change would reduce the delivery below the payments already received.')
       if (invoice && paidDeliveryChanges(invoice, store, deliveryId, total)) return fail('This change would reduce the invoice below the payments already allocated.')
       if (saving) return
       setSaving(true); setError('')
@@ -158,7 +183,7 @@ export default function Editor({ store, edit, close, commit, workspace = 'Twin S
       try {
         const input = { client: party, date: str('date'), time: str('time'), discount, notes: str('notes'), lines: lines.map((l) => ({ product: l.product, qty: l.qty, price: l.price })) }
         d = await (note ? updateDelivery(note.id, { ...input, version: note.version ?? 1 }) : createDelivery(input))
-      } catch (e) { setSaving(false); return fail(e instanceof Error ? e.message : 'The delivery could not be saved.') }
+      } catch (e) { setSaving(false); const message = e instanceof Error ? e.message : 'The delivery could not be saved.'; return fail(message) }
       commit({...store,deliveries: note ? store.deliveries.map((x) => x.id === d.id ? d : x) : [d,...store.deliveries],
         invoices: invoice ? store.invoices.map((x) => x.id === invoice.id ? { ...x, links:[...new Set([...x.links,d.id])],total:round(x.total - (note && x.links.includes(note.id) ? amount(note) : 0) + total) } : x) : store.invoices},note ? 'Delivery updated' : 'Delivery created',d.id)
     } else if (key === 'invoices') {
@@ -174,10 +199,10 @@ export default function Editor({ store, edit, close, commit, workspace = 'Twin S
       commit({...store,invoices:bill ? store.invoices.map((x) => x.id === data.id ? data : x) : [data,...store.invoices]},bill ? 'Invoice updated' : 'Invoice created',data.id)
     } else if (key === 'payments') {
       const value = round(num('total')), delivery = str('delivery')
-      if (!validBill || value <= 0 || value > remaining(store,validBill)) return fail('Payment must be greater than zero and no more than the invoice balance.')
-      if (delivery && !validBill.links.includes(delivery)) return fail('The delivery must be linked to this invoice.')
-      const payment = {id:next(store.payments,'PAY'),invoice:validBill.id,date:str('date'),total:value,method:str('method'),reference:str('reference'),notes:str('notes'),delivery:delivery || undefined,...(file ? {file:file.name,fileUrl:fileLink()} : {})}
-      commit({...store,payments:[payment,...store.payments]},'Payment registered',`${payment.id} · ${validBill.id}`)
+      if ((!validBill && !validNote) || value <= 0 || value > dueNow) return fail('Choose what is paid. The amount must be greater than zero and no more than what is still due.')
+      if (validBill && delivery && !validBill.links.includes(delivery)) return fail('The delivery must be linked to this invoice.')
+      const payment = {id:next(store.payments,'PAY'),invoice:validBill?.id ?? '',date:str('date'),total:value,method:str('method'),reference:str('reference'),notes:str('notes'),delivery:validBill ? (delivery || undefined) : validNote?.id,...(file ? {file:file.name,fileUrl:fileLink()} : {})}
+      commit({...store,payments:[payment,...store.payments]},'Payment registered',`${payment.id} · ${validBill?.id ?? validNote?.id}`)
     } else if (key === 'movements') {
       const product = str('product')
       if (!product || !(qty > 0) || !str('reference')) return fail('Choose a product, a quantity and a reference.')
@@ -222,11 +247,11 @@ export default function Editor({ store, edit, close, commit, workspace = 'Twin S
   const sheet = key === 'invoices' && !scan ? buildSheet(store, workspace, { number: bill?.id ?? next(store.invoices,'INV'), sales: kind === 'Sales', party, date: issue, due, ids, items, notes, status: bill ? billStatus(store, bill) : 'draft', paid: bill ? paid(store, bill) : 0 }) : undefined
   // a payment is typed on the left while its receipt is printed on the right
   const payValue = round(Number(payAmount) || 0)
-  const balance = validBill ? Math.max(0, round(remaining(store, validBill) - payValue)) : 0
-  const ticket = key === 'payments' ? <div className="mx-auto my-auto w-full max-w-[26rem]"><ReceiptTicket data={{ storeName: workspace, number: next(store.payments,'PAY'), date: pretty(payDate), client: validBill ? nameOf(store, validBill.party) : '—', invoice: validBill?.id ?? '—', method: payMethod, reference: payRef, amount: cash(payValue), invoiceTotal: validBill ? cash(validBill.total) : '—', balance: cash(balance), settled: !!validBill && payValue > 0 && balance <= 0, stamp: validBill && payValue > 0 ? undefined : 'DRAFT', notes: payNotes, proofUrl: preview || undefined }}/></div> : undefined
+  const balance = validBill || validNote ? Math.max(0, round(dueNow - payValue)) : 0
+  const target = validBill ?? validNote
+  const ticket = key === 'payments' ? <div className="mx-auto my-auto w-full max-w-[26rem]"><ReceiptTicket data={{ storeName: workspace, number: next(store.payments,'PAY'), date: pretty(payDate), client: target ? nameOf(store, target.party) : '—', invoice: target?.id ?? '—', kind: validNote ? 'delivery' : undefined, method: payMethod, reference: payRef, amount: cash(payValue), invoiceTotal: validBill ? cash(validBill.total) : validNote ? cash(amount(validNote)) : '—', balance: cash(balance), settled: !!target && payValue > 0 && balance <= 0, stamp: target && payValue > 0 ? undefined : 'DRAFT', notes: payNotes, proofUrl: preview || undefined }}/></div> : undefined
   return <Modal title={title} close={close} aside={scan ? <ScanPreview file={file} url={preview || bill?.attachment}/> : sheet ? <InvoiceSheet live data={sheet}/> : ticket}><form onSubmit={submit} className="grid gap-3.5">
     {fields}
-    {error &&<p role="alert" className="rounded-lg bg-[#fcebed] p-3 text-sm font-medium text-[#903546]">{error}</p>}
     <div className="flex flex-wrap justify-end gap-2"><button type="button" onClick={close} className={button}>Cancel</button><button type="submit" disabled={saving} className={primary}><Icon name="check"/>{key === 'deliveries' ? 'Open delivery' : 'Save record'}</button></div>
   </form></Modal>
 }
@@ -237,7 +262,7 @@ function paidDeliveryChanges(b: Bill, s: Store, id: string, total: number) {
 }
 
 /** The file picker as a rounded tile: an upload "avatar" while empty, the picture (or a document icon + name) once chosen. */
-function UploadTile({ file, onFile, preview, label, hint, wide = false }: { file?: File; onFile: (f?: File) => void; preview: string; label: string; hint: string; wide?: boolean }) {
+export function UploadTile({ file, onFile, preview, label, hint, wide = false }: { file?: File; onFile: (f?: File) => void; preview: string; label: string; hint: string; wide?: boolean }) {
   const input = useRef<HTMLInputElement>(null)
   const image = !!file && file.type.startsWith('image/')
   return <div className={wide ? 'grid gap-1.5' : 'grid content-start gap-1.5'}>

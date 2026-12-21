@@ -5,15 +5,19 @@ import { cash, type Entry } from './erpData'
 
 // Cards for Clients, Suppliers and Employees (the list is the normal Table). The picture is drawn on the device by the
 // DiceBear library from the person's name, so nobody has to upload one and the same person always gets the same face.
-export type PeopleKind = 'clients' | 'suppliers' | 'employees'
+export type PeopleKind = 'clients' | 'suppliers' | 'employees' | 'products'
 
-const stats = (kind: PeopleKind, r: Entry): [string, string][] => kind === 'clients'
+const stats = (kind: PeopleKind, r: Entry): [string, string][] => kind === 'products'
+  ? [['In stock', String(r.stock ?? 0)], ['Unit Price', cash(Number(r.price) || 0)], ['Status', String(r.status ?? '—')]]
+  : kind === 'clients'
   ? [['Deliveries', String(r.count ?? 0)], ['Outstanding', cash(Number(r.balance) || 0)], ['Status', String(r.status ?? '—')]]
   : kind === 'suppliers'
     ? [['Purchases', cash(Number(r.purchases) || 0)], ['Outstanding', cash(Number(r.balance) || 0)], ['Status', String(r.status ?? '—')]]
     : [['Per day', cash(Number(r.rate) || 0)], ['Per week', cash(Number(r.weekly) || 0)], ['Status', String(r.status ?? '—')]]
 
-const subtitle = (kind: PeopleKind, r: Entry) => kind === 'employees'
+const subtitle = (kind: PeopleKind, r: Entry) => kind === 'products'
+  ? [r.sku, r.color].filter(Boolean).join(' · ')
+  : kind === 'employees'
   ? [r.position, r.department].filter(Boolean).join(' · ') + (r.cin ? `\nCIN ${r.cin}` : '')
   : [r.contact, r.phone].filter(Boolean).join(' · ')
 
@@ -26,7 +30,7 @@ function Card({ kind, r, open }: { kind: PeopleKind; r: Entry; open: (id: string
       <img src={`${import.meta.env.BASE_URL}cloud-cover.webp`} alt="" className="size-full object-cover grayscale" width="407" height="209" onError={(e) => { e.currentTarget.hidden = true }}/>
     </div>
     <div className="relative z-10 -mt-11 flex flex-col items-center px-4 text-center">
-      <img src={personPicture(r, kind)} alt="" width="88" height="88" className="size-[88px] rounded-full border-[3px] border-[#fcfcfc] bg-[#e3e3e3] object-cover shadow-sm"/>
+      <img src={personPicture(r, kind)} alt="" width="88" height="88" className={`size-[88px] ${kind === 'products' ? 'rounded-2xl' : 'rounded-full'} border-[3px] border-[#fcfcfc] bg-[#e3e3e3] object-cover shadow-sm`}/>
       <h2 className="mt-2.5 max-w-full truncate text-[19px] leading-6 font-semibold tracking-[-0.04em]">{name}</h2>
       <p className="mt-1 min-h-9 max-w-[220px] whitespace-pre-line text-sm leading-[18px] tracking-[-0.02em] text-erp-muted">{line}</p>
     </div>

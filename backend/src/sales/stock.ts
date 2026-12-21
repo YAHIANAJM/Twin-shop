@@ -45,7 +45,7 @@ stockRouter.post('/movements', write, needs(PAGES), async (req, res) => {
     await client.query('begin')
     const p = (await client.query('select id, code, name, stock_qty::float8 as stock, reserved::float8 as reserved from products where code = $1 for update', [d.product])).rows[0]
     if (!p) { await client.query('rollback'); return fail(res, 404, 'NOT_FOUND', 'Product not found') }
-    if (signed < 0 && p.stock - p.reserved < -signed) { await client.query('rollback'); return fail(res, 409, 'NOT_ENOUGH_STOCK', 'Not enough unreserved stock for this movement.') }
+    if (signed < 0 && p.stock < -signed) { await client.query('rollback'); return fail(res, 409, 'NOT_ENOUGH_STOCK', 'Not enough stock for this movement.') }
     await client.query('update products set stock_qty = stock_qty + $2, version = version + 1, updated_at = now() where id = $1', [p.id, signed])
     const m = (await client.query("insert into stock_movements (product_id, qty, type, reference, party_code, movement_date, created_by) values ($1,$2,$3,$4,nullif($5,''),$6,$7) returning code", [p.id, signed, d.type, d.reference, d.party ?? '', d.date, req.user!.sub])).rows[0]
     await client.query('commit')

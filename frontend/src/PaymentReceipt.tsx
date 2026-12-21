@@ -8,6 +8,7 @@ export type ReceiptData = {
   date: string
   client: string
   invoice: string
+  kind?: 'delivery' // paid straight on a delivery note (BL) instead of an invoice
   method: string
   reference: string
   amount: string
@@ -35,8 +36,8 @@ export function ReceiptTicket({ data, close }: { data: ReceiptData; close?: () =
           <ul className="rt-items"><li><span className="rt-index">01</span><div className="rt-product"><span>Payment · {data.method}</span><small>{data.invoice}{data.reference ? ` · ${data.reference}` : ''}</small></div><span className="rt-price">{data.amount}</span></li></ul>
           <dl className="rt-summary">
             <div><dt>Client</dt><dd>{data.client}</dd></div>
-            <div><dt>Invoice</dt><dd>{data.invoice}</dd></div>
-            <div><dt>Invoice total</dt><dd>{data.invoiceTotal}</dd></div>
+            <div><dt>{data.kind === 'delivery' ? 'Delivery note (BL)' : 'Invoice'}</dt><dd>{data.invoice}</dd></div>
+            <div><dt>{data.kind === 'delivery' ? 'BL total' : 'Invoice total'}</dt><dd>{data.invoiceTotal}</dd></div>
             <div><dt>Balance due</dt><dd>{data.balance}</dd></div>
             <div className="rt-total"><dt>Amount received</dt><dd>{data.amount}</dd></div>
           </dl>

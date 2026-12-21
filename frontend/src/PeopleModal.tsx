@@ -1,7 +1,9 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { ApiError } from './auth/AuthContext'
-import { avatarFor, clientAvatar, shapesFor, supplierAvatar } from './avatar'
+import { toast } from './erpToast'
+import { avatarFor, clientAvatar, personPicture, shapesFor, supplierAvatar } from './avatar'
 import { day } from './erpData'
+import { createMovement } from './deliveriesApi'
 import { Field, Icon, Modal, button, control, primary } from './erpUI'
 import type { Entry } from './erpData'
 import { createPerson, updatePerson, type PersonKind, type PersonRow } from './peopleApi'
@@ -26,12 +28,20 @@ async function resized(file: File): Promise<string> {
   throw new Error('That picture is too detailed. Choose another one.')
 }
 
-export default function PeopleModal({ kind, row, close, saved, suppliers = [] }: { kind: PersonKind; row?: PersonRow; close: () => void; saved: (r: PersonRow, created: boolean) => void; suppliers?: Entry[] }) {
+const COLORS: [string, string][] = [['Black', '#1F1F1F'], ['White', '#FFFFFF'], ['Grey', '#9AA0A6'], ['Navy', '#1F3A5F'], ['Blue', '#2F6FDE'], ['Sky blue', '#7EC8F2'], ['Green', '#2E9E5B'], ['Olive', '#6B7A3A'], ['Yellow', '#F4C430'], ['Orange', '#F28C28'], ['Red', '#D93A3A'], ['Burgundy', '#7A1F3D'], ['Pink', '#F28BB0'], ['Purple', '#7B4FC9'], ['Brown', '#7A5230'], ['Beige', '#D9C4A0']]
+
+export default function PeopleModal({ kind, row, close, saved, adjust = false, products = [] }: { kind: PersonKind; row?: PersonRow; close: () => void; saved: (r: PersonRow, created: boolean) => void; adjust?: boolean; products?: Entry[] }) {
   const [seed, setSeed] = useState(row?.avatarSeed || (row ? String((kind === 'clients' ? row.contact : '') || row.name) : newSeed()))
   const [image, setImage] = useState<string | null>(row?.avatarImage ?? null) // null = no uploaded picture
-  const [error, setError] = useState('')
+  const setError = (message: string) => { if (message) toast(message, true) } // errors show as a toast, never inside the form
   const [busy, setBusy] = useState(false)
+  // from the stock page a new product can instead be an OLD product whose quantity is adjusted (added to)
+  const [existing, setExisting] = useState('')
+  const old = adjust && !row && kind === 'products' ? products.find((p) => p.id === existing) : undefined
   const pick = useRef<HTMLInputElement>(null)
+  // products can come in colours: the toggle is off by default; with a colour chosen the product is saved as its own row
+  const [colors, setColors] = useState(Boolean(row?.color))
+  const [color, setColor] = useState<{ name: string; hex: string } | null>(row?.color ? { name: String(row.color), hex: String(row.colorHex || '#9AA0A6') } : null)
   const draw = kind === 'suppliers' ? () => supplierAvatar : kind === 'products' ? shapesFor : kind === 'clients' ? () => clientAvatar : avatarFor
 
   async function onFile(file?: File) {
@@ -43,8 +53,19 @@ export default function PeopleModal({ kind, row, close, saved, suppliers = [] }:
     event.preventDefault()
     const f = new FormData(event.currentTarget)
     const v = (n: string) => String(f.get(n) ?? '').trim()
+    if (old) {
+      const qty = Number(v('addQty'))
+      if (!(qty > 0)) return setError('Enter the quantity to add.')
+      setBusy(true); setError('')
+      try {
+        const r = await createMovement({ product: old.id, type: 'Adjustment in', qty, date: day(), reference: 'Added from Stock Overview' })
+        saved({ ...old, stock: r.stock.stock } as unknown as PersonRow, false)
+      } catch (e) { setError(e instanceof ApiError ? e.message : 'Could not save. Check your connection and try again.'); setBusy(false) }
+      return
+    }
+    if (kind === 'products' && colors && !color) return setError('Choose a colour, or switch colours off.')
     const input: Record<string, unknown> = kind === 'products'
-      ? { name: v('name'), sku: v('sku'), category: v('category'), price: Number(v('price')), unit: v('unit'), status: v('status'), minimum: Number(v('minimum')), reserved: Number(v('reserved')), description: v('description'), ...(row || !v('supplier') ? {} : { supplier: v('supplier') }) }
+      ? { color: colors ? color?.name : null, colorHex: colors ? color?.hex : null, name: v('name'), sku: v('sku'), price: Number(v('price')), unit: 'Piece', status: v('status'), stock: Number(v('stock')), description: v('description') }
       : kind === 'employees'
       ? { name: v('name'), cin: v('cin'), phone: v('phone'), position: v('position'), department: v('department'), date: v('date'), rate: Number(v('rate')), status: v('status') }
       : { name: v('name'), contact: v('contact'), phone: v('phone'), address: v('address'), status: v('status') }
@@ -68,27 +89,41 @@ export default function PeopleModal({ kind, row, close, saved, suppliers = [] }:
       <div className="grid gap-6 sm:grid-cols-[18rem_1px_minmax(0,1fr)] sm:gap-8">
         <div className="mx-auto grid w-52 content-start gap-2.5">
           <div className="grid aspect-square w-full place-items-center overflow-hidden rounded-2xl border border-erp-line bg-erp-bg p-3">
-            <img src={image || draw(seed)} alt={`${word[kind]} picture`} className={`size-full object-cover ${kind === 'products' ? 'rounded-xl' : 'rounded-full'}`}/>
+            <img src={old ? personPicture(old, 'products') : image || draw(seed)} alt={`${word[kind]} picture`} className={`size-full object-cover ${kind === 'products' ? 'rounded-xl' : 'rounded-full'}`}/>
           </div>
-          <div className="flex gap-2">
+          {!old && <div className="flex gap-2">
             <button type="button" className={`${button} min-w-0 grow`} onClick={() => pick.current?.click()}><Icon name="upload" className="size-4"/>Upload image</button>
             {kind !== 'clients' && kind !== 'suppliers' && <button type="button" className={`${button} !px-0 size-10 shrink-0 sm:size-9`} aria-label="Suggest another avatar" title="Suggest another avatar" onClick={() => { setSeed(newSeed()); setImage(null) }}><Icon name="refresh" className="size-4"/></button>}
-          </div>
+          </div>}
           <input ref={pick} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={(e) => { void onFile(e.target.files?.[0]); e.target.value = '' }}/>
         </div>
         <div aria-hidden="true" className="hidden bg-erp-line sm:block"/>
         <div className="grid w-full max-w-[26rem] content-start gap-3.5 justify-self-center">
-          {kind === 'products' ? <>
-            {text('name', 'Product name', true)}
+          {adjust && !row && kind === 'products' && <Field label="Old product"><select className={control} value={existing} onChange={(e) => setExisting(e.target.value)}><option value="">New product</option>{products.map((p) => <option key={p.id} value={p.id}>{`${p.sku} · ${p.name} · ${p.stock ?? 0} in stock`}</option>)}</select></Field>}
+          {old ? <>
+            <p className="rounded-lg bg-erp-bg p-3 text-sm">Now in stock: <strong>{String(old.stock ?? 0)}</strong>. The quantity you type is added to it.</p>
+            <Field label="Quantity to add" required><input className={control} name="addQty" type="number" required min="1" step="1" autoFocus/></Field>
+          </> : kind === 'products' ? <>
+            {text('name', 'Product name', true, 'text', { defaultValue: String(row?.baseName ?? row?.name ?? '') })}
+            <div className="grid gap-2.5">
+              <label className="flex cursor-pointer items-center justify-between gap-3 text-sm font-medium">
+                <span>Accept colors</span>
+                <button type="button" role="switch" aria-checked={colors} aria-label="Accept colors" onClick={() => setColors((v) => !v)} className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${colors ? 'bg-erp-primary' : 'bg-erp-line'}`}><span className={`absolute top-0.5 size-5 rounded-full bg-white shadow transition-all ${colors ? 'start-[1.375rem]' : 'start-0.5'}`}/></button>
+              </label>
+              {colors && <div className="grid gap-2">
+                <div className="flex flex-wrap gap-2">
+                  {COLORS.map(([name, hex]) => <button key={name} type="button" title={name} aria-label={name} aria-pressed={color?.hex === hex} onClick={() => setColor({ name, hex })} className={`size-8 rounded-full border border-erp-line ${color?.hex === hex ? 'ring-2 ring-erp-primary ring-offset-2' : ''}`} style={{ background: hex }}/>)}
+                  <label title="Other colour" className="relative grid size-8 cursor-pointer place-items-center overflow-hidden rounded-full border border-dashed border-erp-muted text-erp-muted"><Icon name="plus" className="size-4"/><input type="color" aria-label="Other colour" className="absolute inset-0 cursor-pointer opacity-0" value={color?.hex ?? '#9AA0A6'} onChange={(e) => setColor({ name: e.target.value.toUpperCase(), hex: e.target.value.toUpperCase() })}/></label>
+                </div>
+                <p className="text-xs text-erp-muted">{color ? <>Colour: <strong className="text-erp-text">{color.name}</strong></> : 'Choose one colour.'}</p>
+                <p className="text-xs text-erp-muted">Add the same product again with another colour to keep its own stock and price.</p>
+              </div>}
+            </div>
             <div className="grid gap-3.5 sm:grid-cols-2">
               {text('sku', 'SKU', true)}
-              {text('category', 'Category', true)}
               {text('price', 'Unit price', true, 'number', { min: 0, step: '.01', defaultValue: String(row?.price ?? '') })}
-              <Field label="Unit" required><select name="unit" className={control} defaultValue={String(row?.unit ?? 'Piece')} required>{['Piece', 'Meter', 'Roll', 'Box', 'Kilogram'].map((u) => <option key={u}>{u}</option>)}</select></Field>
-              {text('minimum', 'Minimum stock', true, 'number', { min: 0, step: '1', defaultValue: String(row?.minimum ?? 0) })}
-              {text('reserved', 'Reserved stock', true, 'number', { min: 0, step: '1', defaultValue: String(row?.reserved ?? 0) })}
+              {text('stock', 'Quantity in stock', true, 'number', { min: 0, step: '1', defaultValue: String(row?.stock ?? 0) })}
               {statusField}
-              {!row && <Field label="Supplier"><select name="supplier" className={control} defaultValue=""><option value="">None</option>{suppliers.map((s) => <option key={s.id} value={s.id}>{String(s.name)}</option>)}</select></Field>}
             </div>
             {text('description', 'Description', false)}
           </> : kind === 'employees' ? <>
@@ -99,7 +134,7 @@ export default function PeopleModal({ kind, row, close, saved, suppliers = [] }:
               {text('position', 'Position', true)}
               {text('department', 'Department', true)}
               {text('date', 'Employment date', true, 'date', { defaultValue: String(row?.date || day()) })}
-              {text('rate', 'Salary per day (USD)', true, 'number', { min: 0, step: '.01', defaultValue: String(row?.rate ?? '') })}
+              {text('rate', 'Salary per day (DH)', true, 'number', { min: 0, step: '.01', defaultValue: String(row?.rate ?? '') })}
             </div>
             {statusField}
           </> : <>
@@ -113,7 +148,6 @@ export default function PeopleModal({ kind, row, close, saved, suppliers = [] }:
           </>}
         </div>
       </div>
-      {error && <p role="alert" className="rounded-lg bg-[#fcebed] p-3 text-sm font-medium text-[#903546]">{error}</p>}
       <div className="flex flex-wrap justify-end gap-2"><button type="button" onClick={close} className={button}>Cancel</button><button type="submit" disabled={busy} className={primary}><Icon name="check"/>{busy ? 'Saving…' : 'Save record'}</button></div>
     </form>
   </Modal>

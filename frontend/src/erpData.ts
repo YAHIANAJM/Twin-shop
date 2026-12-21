@@ -10,16 +10,26 @@ export type Key = keyof Store | 'stock'
 export const day = (value = new Date()) => value.toLocaleDateString('sv-SE')
 export const offset = (n: number, from = day()) => { const date = new Date(`${from}T12:00:00`); date.setDate(date.getDate() + n); return day(date) }
 export const pretty = (value: string) => value ? new Date(`${value}T12:00:00`).toLocaleDateString(locale(), { month: 'short', day: 'numeric', year: 'numeric' }) : '—'
-export const cash = (n: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: n % 1 ? 2 : 0 }).format(n)
+export const cash = (n: number) => `${new Intl.NumberFormat('en-US', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }).format(n)} DH`
 export const round = (n: number) => Math.round(n * 100) / 100
 export const amount = (doc: Delivery) => round(doc.lines.reduce((a, l) => a + l.qty * l.price, 0) * (1 - doc.discount / 100))
-export const paid = (s: Store, bill: Bill) => round(s.payments.filter((p) => p.invoice === bill.id).reduce((a, p) => a + p.total, 0))
+// A payment is made to an invoice, or straight to one delivery note (BL) that has no invoice: then `invoice` is empty and `delivery` holds the BL.
+// When BLs are later grouped into an invoice, what was already paid on them counts toward that invoice.
+export const paid = (s: Store, bill: Bill) => round(s.payments.filter((p) => p.invoice === bill.id || (!p.invoice && !!p.delivery && bill.links.includes(p.delivery))).reduce((a, p) => a + p.total, 0))
 export const remaining = (s: Store, bill: Bill) => round(bill.total - paid(s, bill))
 export const status = (s: Store, bill?: Bill) => !bill ? 'Unpaid' : remaining(s, bill) <= 0 ? 'Paid' : bill.due < day() ? 'Overdue' : paid(s, bill) > 0 ? 'Partially Paid' : 'Unpaid'
 export const nameOf = (s: Store, id: unknown) => [...s.clients, ...s.suppliers, ...s.products, ...s.employees, ...s.categories].find((r) => r.id === id)?.name?.toString() ?? '—'
 // The stock of a product is kept by the server (it changes when a delivery is delivered or a movement is recorded).
 export const stock = (s: Store, id: string) => Number(s.products.find((p) => p.id === id)?.stock ?? 0)
 export const linked = (s: Store, id: string) => s.invoices.find((b) => b.links.includes(id))
+/** What is still to pay on a delivery note that has no invoice. */
+export const noteLeft = (s: Store, d: Delivery) => round(amount(d) - s.payments.filter((p) => !p.invoice && p.delivery === d.id).reduce((a, p) => a + p.total, 0))
+export const noteStatus = (s: Store, d: Delivery) => noteLeft(s, d) <= 0 ? 'Paid' : noteLeft(s, d) < amount(d) ? 'Partially Paid' : 'Unpaid'
+/** The delivery notes of a client (or of everyone) that are in no invoice and still have something to pay. */
+export const openNotes = (s: Store, party = '') => s.deliveries.filter((d) => (!party || d.party === party) && !linked(s, d.id) && noteLeft(s, d) > 0)
+export const looseBalance = (s: Store, party = '') => round(openNotes(s, party).reduce((n, d) => n + noteLeft(s, d), 0))
+/** The client a payment belongs to: the one of its invoice, or of its delivery note. */
+export const payerOf = (s: Store, p: Payment) => s.invoices.find((b) => b.id === p.invoice)?.party ?? s.deliveries.find((d) => d.id === p.delivery)?.party
 export const next = (rows: {id: string}[], prefix: string) => `${prefix}-${String(Math.max(0, ...rows.map((r) => Number(r.id.match(/\d+$/)?.[0] ?? 0))) + 1).padStart(3, '0')}`
 export const weekStart = () => offset(-((new Date().getDay() + 6) % 7))
 export const expenseCategories = ['Rent', 'Electricity', 'Water', 'Internet & Phone', 'Maintenance', 'Transportation', 'Office Supplies', 'Salaries', 'Other Expenses']

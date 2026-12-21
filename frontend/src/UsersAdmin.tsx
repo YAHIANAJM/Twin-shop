@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { ApiError, api } from './auth/AuthContext'
+import { toast } from './erpToast'
 import { type Entry } from './erpData'
 import { navigation } from './erpModules'
 import { locale } from './i18n/translate'
@@ -22,7 +23,7 @@ const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Cannot r
 /** Users & Permissions: the real accounts, stored in the database. Director only. */
 export default function UsersAdmin({ currentCode }: { currentCode: string }) {
   const [users, setUsers] = useState<ApiUser[]>([])
-  const [error, setError] = useState('')
+  const setError = (message: string) => { if (message) toast(message, true) } // errors show as a toast, never inside the form
   const [loading, setLoading] = useState(true)
   const [editing, setEditing] = useState<ApiUser | 'new' | null>(null)
   const [invitations, setInvitations] = useState<Invitation[]>([])
@@ -70,7 +71,6 @@ export default function UsersAdmin({ currentCode }: { currentCode: string }) {
         <button type="button" className={primary} onClick={() => setEditing('new')}><Icon name="plus" />Add User</button>
       </div>
     </div>
-    {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
     <Table name="Users" rows={rows} columns={columns} action={(row) => { const inv = invitations.find((i) => `inv:${i.id}` === row.id); if (inv) setViewing(inv); else setEditing(users.find((u) => u.id === row.id) ?? null) }} />
     {viewing && <PendingModal inv={viewing} close={() => setViewing(null)} resend={() => { const i = viewing; setViewing(null); void resend(i) }} revoke={() => { const i = viewing; setViewing(null); void revoke(i) }} />}
     {inviting && <InviteForm close={() => setInviting(false)} done={(res) => { setInviting(false); setInviteResult(res); void load() }} />}
@@ -92,7 +92,7 @@ export default function UsersAdmin({ currentCode }: { currentCode: string }) {
 }
 
 function UserForm({ user, isSelf, close, done }: { user: ApiUser | null; isSelf: boolean; close: () => void; done: (u: ApiUser, temporaryPassword?: string, reset?: boolean) => void }) {
-  const [error, setError] = useState('')
+  const setError = (message: string) => { if (message) toast(message, true) } // errors show as a toast, never inside the form
   const [busy, setBusy] = useState(false)
   const [role, setRole] = useState<ApiUser['role']>(user?.role ?? 'assistant')
   const [pages, setPages] = useState<string[]>(user?.pages ?? GRANTABLE) // no personal list yet = the Assistant default (every page except the admin ones)
@@ -136,7 +136,6 @@ function UserForm({ user, isSelf, close, done }: { user: ApiUser | null; isSelf:
       {!user && <Field label="Password (optional)"><input name="password" type="text" autoComplete="off" minLength={10} placeholder="Leave empty to generate one" className={control} /></Field>}
       {!user && <p className="text-sm text-erp-muted">You give them this email and password to sign in. If you leave it empty, a password is generated and shown once after saving.</p>}
       {user && <div className="flex items-center gap-2 text-sm"><Badge value={user.status === 'active' ? 'Active' : 'Inactive'} /><button type="button" className={button} onClick={reset} disabled={busy}>Reset password</button></div>}
-      {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       <div className="flex justify-end gap-2"><button type="button" className={button} onClick={close}>Cancel</button><button type="submit" disabled={busy} className={`${primary} disabled:opacity-60`}>{busy ? 'Saving…' : 'Save'}</button></div>
     </form>
   </Modal>
@@ -153,7 +152,7 @@ function PagePicker({ value, onChange }: { value: string[]; onChange: (v: string
 }
 
 function InviteForm({ close, done }: { close: () => void; done: (res: InviteResult) => void }) {
-  const [error, setError] = useState('')
+  const setError = (message: string) => { if (message) toast(message, true) } // errors show as a toast, never inside the form
   const [busy, setBusy] = useState(false)
   const [role, setRole] = useState<'assistant' | 'director'>('assistant')
   const [pages, setPages] = useState<string[]>(['Dashboard'])
@@ -175,7 +174,6 @@ function InviteForm({ close, done }: { close: () => void; done: (res: InviteResu
       </div>
       {role === 'assistant' ? <PagePicker value={pages} onChange={setPages} /> : <p className="rounded-lg bg-erp-primary-soft p-3 text-sm text-erp-primary">A Director / Admin can open every page.</p>}
       <p className="text-sm text-erp-muted">They receive an email saying you invited them, with their role and these pages. They open the invitation page and click Accept: the status changes from Pending to Active.</p>
-      {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       <div className="flex justify-end gap-2"><button type="button" className={button} onClick={close}>Cancel</button><button type="submit" disabled={busy} className={`${primary} disabled:opacity-60`}>{busy ? 'Sending…' : 'Send invitation'}</button></div>
     </form>
   </Modal>

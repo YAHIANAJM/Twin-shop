@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { cash, day, linked, nameOf, offset, pretty, remaining, status, stock, amount, weekStart, type Store } from './erpData'
+import { cash, day, linked, looseBalance, nameOf, offset, pretty, remaining, status, stock, amount, weekStart, type Store } from './erpData'
 import { Badge, Icon, Table, button, card, control, primary } from './erpUI'
 import { PageHeader } from './erpToolbar'
 
@@ -40,7 +40,7 @@ export function FinancialChart({ store, from, to }: { store: Store; from: string
   return <div className="px-4 pb-4 sm:px-5">
     <div className="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-sm text-erp-muted"><span className="flex items-center gap-2"><i className="size-2.5 rounded-[3px] bg-erp-primary"/>Revenue</span><span className="flex items-center gap-2"><i className="size-2.5 rounded-[3px] bg-[#66a68e]"/>Expenses</span></div>
     <div className="relative grid grid-cols-[auto_minmax(0,1fr)] gap-2" role="img" aria-label={buckets.map((b) => `${b.label}: Revenue ${cash(b.revenue)}, expenses ${cash(b.expenses)}`).join('; ')}>
-      <div className="flex h-[145px] flex-col justify-between text-end text-xs tabular-nums text-erp-muted">{[4, 3, 2, 1, 0].map((n) => <span key={n}>{n ? `$${Number((top * n / 4 / 1000).toFixed(1))}k` : '$0'}</span>)}</div>
+      <div className="flex h-[145px] flex-col justify-between text-end text-xs tabular-nums text-erp-muted">{[4, 3, 2, 1, 0].map((n) => <span key={n}>{n ? `${Number((top * n / 4 / 1000).toFixed(1))}k` : '0'}</span>)}</div>
       <div className="relative min-w-0">
         <div aria-hidden="true" className="absolute inset-x-0 top-2 flex h-[130px] flex-col justify-between">{[0, 1, 2, 3, 4].map((n) => <span key={n} className="border-t border-dashed border-erp-line"/>)}</div>
         <div className="relative flex h-[138px] items-end justify-around gap-1">{buckets.map((b) => <div key={b.label} className="flex h-[130px] flex-1 items-end justify-center gap-1.5"><span title={`${b.label} revenue: ${cash(b.revenue)}`} className="w-[27%] max-w-8 rounded-t-[4px] bg-erp-primary" style={{ height: `${b.revenue / top * 100}%` }}/><span title={`${b.label} expenses: ${cash(b.expenses)}`} className="w-[27%] max-w-8 rounded-t-[4px] bg-[#66a68e]" style={{ height: `${b.expenses / top * 100}%` }}/></div>)}</div>
@@ -64,7 +64,7 @@ export function Dashboard({ store, userName, go, create, open, actions }: { stor
     ['Total Stock Value', cash(store.products.reduce((n, p) => n + stock(store, p.id) * Number(p.price), 0)), 'layers', 'Stock Overview', 'At unit price', 'bg-[#E8E8E8] text-erp-primary'],
     ['Total Revenue', cash(sales.filter((b) => state.includes(b.date)).reduce((n, b) => n + b.total, 0)), 'chart', 'Invoices', 'Sales invoices in range', 'bg-[#e8f3ef] text-erp-green'],
     ['Total Expenses', cash(expenses.reduce((n, e) => n + Number(e.total), 0)), 'wallet', 'Expenses', 'Operating expenses in range', 'bg-[#fff2e3] text-[#83511b]'],
-    ['Outstanding Client Balances', cash(balance(sales)), 'invoice', 'Payments', 'Across open sales invoices', 'bg-[#E8E8E8] text-erp-primary'],
+    ['Outstanding Client Balances', cash(balance(sales) + looseBalance(store)), 'invoice', 'Payments', 'Across open sales invoices', 'bg-[#E8E8E8] text-erp-primary'],
     ['Outstanding Supplier Balances', cash(balance(purchases)), 'money', 'Payments', 'Across open purchase invoices', 'bg-[#e8f3ef] text-erp-green'],
   ] as const
   const paymentStates = ['Paid', 'Partially Paid', 'Unpaid', 'Overdue']
