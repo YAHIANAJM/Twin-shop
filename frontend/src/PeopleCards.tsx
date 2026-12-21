@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { personPicture } from './avatar'
-import { Badge, Icon, Pager, control, type ServerPaging } from './erpUI'
+import { Badge, Bone, Icon, Pager, PagerSkeleton, control, type ServerPaging } from './erpUI'
 import { cash, type Entry } from './erpData'
 
 // Cards for Clients, Suppliers and Employees (the list is the normal Table). The picture is drawn on the device by the
@@ -44,7 +44,7 @@ function Card({ kind, r, open }: { kind: PeopleKind; r: Entry; open: (id: string
   </article>
 }
 
-export default function PeopleCards({ kind, name, rows, open, server }: { kind: PeopleKind; name: string; rows: Entry[]; open: (id: string) => void; server?: ServerPaging }) {
+export default function PeopleCards({ kind, name, rows, open, server, toolbar }: { toolbar?: ReactNode; kind: PeopleKind; name: string; rows: Entry[]; open: (id: string) => void; server?: ServerPaging }) {
   const [query, setQuery] = useState(server?.query ?? '')
   const [page, setPage] = useState(1)
   const [size, setSize] = useState(8)
@@ -56,11 +56,13 @@ export default function PeopleCards({ kind, name, rows, open, server }: { kind: 
   const shown = server ? found : found.slice((active - 1) * pageSize, active * pageSize)
   return <section aria-label={name} aria-busy={server?.loading} className={`grid gap-4 ${server?.loading ? 'opacity-70' : ''}`}>
     <div className="flex flex-wrap items-center gap-2">
-      <label className="relative min-w-0 grow sm:max-w-64"><Icon name="search" className="absolute top-3 start-3 size-4 text-erp-muted"/><input aria-label={`Search ${name}`} placeholder={`Search ${name.toLowerCase()}…`} className={`${control} ps-9`} value={query} onChange={(e) => { setQuery(e.target.value); setPage(1); server?.onQuery(e.target.value) }}/></label>
+      <label className="relative min-w-0 grow basis-48"><Icon name="search" className="absolute top-3 start-3 size-4 text-erp-muted"/><input aria-label={`Search ${name}`} placeholder={`Search ${name.toLowerCase()}…`} className={`${control} ps-9`} value={query} onChange={(e) => { setQuery(e.target.value); setPage(1); server?.onQuery(e.target.value) }}/></label>
       {server && <select aria-label={`Filter ${name}`} className={`${control} !w-auto max-w-full`} defaultValue={server.filter} onChange={(e) => server.onFilter(e.target.value)}><option value="">All status</option>{server.choices.map((c) => <option key={c}>{c}</option>)}</select>}
+      {toolbar}
     </div>
-    {shown.length ? <div className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-x-5 gap-y-6">{shown.map((r) => <Card key={r.id} kind={kind} r={r} open={open}/>)}</div>
+    {server?.skeleton ? <div aria-hidden="true" className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-x-5 gap-y-6">{Array.from({ length: 8 }, (_, i) => <div key={i} className="overflow-hidden rounded-2xl border border-erp-line bg-white p-1.5"><Bone className="h-[124px] w-full rounded-xl"/><div className="-mt-12 grid justify-items-center gap-2 px-3 pb-3"><Bone className="size-24 rounded-full border-4 border-white"/><Bone className="h-5 w-36"/><Bone className="h-4 w-28"/><Bone className="mt-3 h-14 w-full rounded-xl"/></div><Bone className="mt-1 h-10 w-full rounded-lg"/></div>)}</div>
+      : shown.length ? <div className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-x-5 gap-y-6">{shown.map((r) => <Card key={r.id} kind={kind} r={r} open={open}/>)}</div>
       : <p className="rounded-2xl border border-erp-line px-4 py-10 text-center text-sm text-erp-muted">No matching {name.toLowerCase()}.</p>}
-    <div className="border-t border-erp-line"><Pager total={total} page={active} size={pageSize} onPage={(n) => (server ? server.onPage(n) : setPage(n))} onSize={(n) => { if (server) server.onSize(n); else { setSize(n); setPage(1) } }}/></div>
+    <div className="border-t border-erp-line">{server?.skeleton ? <PagerSkeleton/> : <Pager total={total} page={active} size={pageSize} onPage={(n) => (server ? server.onPage(n) : setPage(n))} onSize={(n) => { if (server) server.onSize(n); else { setSize(n); setPage(1) } }}/>}</div>
   </section>
 }

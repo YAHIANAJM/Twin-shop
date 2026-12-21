@@ -24,39 +24,56 @@ export function mergeRows(current: Entry[], incoming: PersonRow[]): Entry[] {
   return [...byId.values()]
 }
 
-/** One list page: current page, search and status filter. Search is sent to the server after a short pause. */
-export function usePeopleList(kind: PersonKind, enabled: boolean, onLoaded: (rows: PersonRow[]) => void) {
+/** A page that is opened shows grey skeleton boxes for at least this long, even when the data is already there. */
+const MIN_SKELETON_MS = 3000
+type PageOf<T> = { items: T[]; total: number; page: number; pageSize: number; pages: number }
+
+/** One list page: current page, search and status filter. Search is sent to the server after a short pause. `extra` (a string that changes when other filters change, e.g. a date range) refetches. */
+export function usePaged<T>(fetchPage: (p: { page: number; pageSize: number; q: string; status: string }) => Promise<PageOf<T>>, enabled: boolean, onLoaded: (rows: T[]) => void, extra = '') {
   const [page, setPage] = useState(1)
   const [size, setSize] = useState(8)
   const [q, setQ] = useState('')
   const [status, setStatus] = useState('')
-  const [data, setData] = useState<Page>({ items: [], total: 0, page: 1, pageSize: 8, pages: 1 })
+  const [data, setData] = useState<PageOf<T>>({ items: [], total: 0, page: 1, pageSize: 8, pages: 1 })
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [tick, setTick] = useState(0)
+  const [loadedOnce, setLoadedOnce] = useState(false)
+  const [ready, setReady] = useState(false)
+  const openedAt = useRef(0)
   const timer = useRef<number>(undefined)
   const lastQ = useRef('')
   const loaded = useRef(onLoaded)
   loaded.current = onLoaded
+  const fetcher = useRef(fetchPage)
+  fetcher.current = fetchPage
 
   useEffect(() => {
     if (!enabled) return
     let stale = false
     const run = () => {
       setLoading(true)
-      listPeople(kind, { page, pageSize: size, q, status })
-        .then((d) => { if (stale) return; setData(d); setError(''); if (d.page !== page) setPage(d.page); loaded.current(d.items) })
-        .catch((e: Error) => { if (!stale) setError(e.message) })
+      fetcher.current({ page, pageSize: size, q, status })
+        .then((d) => { if (stale) return; setData(d); setError(''); if (d.page !== page) setPage(d.page); loaded.current(d.items); setLoadedOnce(true) })
+        .catch((e: Error) => { if (!stale) { setError(e.message); setLoadedOnce(true) } })
         .finally(() => { if (!stale) setLoading(false) })
     }
     const typing = q !== lastQ.current // typing: wait a moment; paging / filter: go now
     lastQ.current = q
     timer.current = window.setTimeout(run, typing ? 250 : 0)
     return () => { stale = true; window.clearTimeout(timer.current) }
-  }, [kind, enabled, page, size, q, status, tick])
+  }, [enabled, page, size, q, status, tick, extra])
+
+  // the page was just opened: boxes stand in for the data until it has arrived and the minimum time has passed
+  useEffect(() => { if (enabled) openedAt.current = Date.now(); else { setLoadedOnce(false); setReady(false) } }, [enabled])
+  useEffect(() => {
+    if (!enabled || !loadedOnce) return
+    const t = window.setTimeout(() => setReady(true), Math.max(0, MIN_SKELETON_MS - (Date.now() - openedAt.current)))
+    return () => window.clearTimeout(t)
+  }, [enabled, loadedOnce])
 
   return {
-    ...data, loading, error, size, q, status,
+    ...data, loading, error, size, q, status, skeleton: enabled && !ready,
     reload: useCallback(() => setTick((n) => n + 1), []),
     onPage: setPage,
     onSize: (n: number) => { setSize(n); setPage(1) },
@@ -64,3 +81,5 @@ export function usePeopleList(kind: PersonKind, enabled: boolean, onLoaded: (row
     onFilter: (v: string) => { setStatus(v); setPage(1) },
   }
 }
+
+export const usePeopleList = (kind: PersonKind, enabled: boolean, onLoaded: (rows: PersonRow[]) => void) => usePaged<PersonRow>((p) => listPeople(kind, p), enabled, onLoaded, kind)

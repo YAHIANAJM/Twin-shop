@@ -38,3 +38,23 @@ export function ExportMenu({ name, rows, columns, disabled }: { name: string; ro
     </div>}
   </div>
 }
+
+/** "Create Invoice" as a dropdown: write a new one, or upload a paper invoice that already exists (scan / photo / PDF). */
+export function InvoiceMenu({ onPick, className, label = 'Create Invoice', up = false }: { onPick: (scan: boolean) => void; className: string; label?: string; up?: boolean }) {
+  const [open, setOpen] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const away = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false) }
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
+    document.addEventListener('mousedown', away); document.addEventListener('keydown', esc)
+    return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', esc) }
+  }, [open])
+  const items: [boolean, string, string][] = [[false, 'New invoice', 'plus'], [true, 'Scan an old invoice', 'upload']]
+  return <div className="relative" ref={box}>
+    <button type="button" className={className} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="invoice" className="size-4"/>{label}<Icon name="down" className="size-3.5"/></button>
+    {open && <div role="menu" className={`absolute end-0 z-30 w-56 overflow-hidden rounded-xl border border-erp-line bg-white p-1 text-erp-text shadow-xl ${up ? 'bottom-full mb-1.5' : 'top-full mt-1.5'}`}>
+      {items.map(([scan, text, icon]) => <button type="button" role="menuitem" key={text} className="flex min-h-10 w-full items-center gap-2.5 rounded-lg px-2.5 text-start text-sm hover:bg-erp-bg" onClick={() => { setOpen(false); onPick(scan) }}><Icon name={icon} className="size-4 text-erp-muted"/>{text}</button>)}
+    </div>}
+  </div>
+}

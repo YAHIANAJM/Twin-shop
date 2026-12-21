@@ -23,6 +23,7 @@ const icons: Record<string, ReactNode> = {
   wallet: <><path d="M20 8V5H5a2 2 0 0 0-2 2v12h17v-4m-17-7h17"/><path d="M16 10h6v5h-6a2.5 2.5 0 0 1 0-5Z"/></>,
   chart: <path d="M3 3v18h18M8 16l4-5 3 2 5-7m-4 0h4v4"/>,
   calendar: <><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-12 5h1m4 0h1m-6 3h1"/></>,
+  pin: <><path d="M12 21s7-6.2 7-11.5a7 7 0 0 0-14 0C5 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></>,
   clock: <><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></>,
   shield: <><path d="m12 3 8 3v5c0 5-4 8-8 10-4-2-8-5-8-10V6Zm-3 9 2 2 4-4"/></>,
   gear: <><path d="m9 3-.5 2.4-2 1.1-2.3-.7L2.6 9l1.8 1.7v2.6L2.6 15l1.6 3.2 2.3-.7 2 1.1L9 21h5l.5-2.4 2-1.1 2.3.7 1.6-3.2-1.8-1.7v-2.6L20.4 9l-1.6-3.2-2.3.7-2-1.1L14 3Z"/><circle cx="11.5" cy="12" r="3"/></>,
@@ -52,14 +53,14 @@ export function Badge({ value }: { value: string }) {
   return <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-1 text-xs font-semibold ${color}`}><span className="size-1.5 rounded-full bg-current"/>{value}</span>
 }
 
-/** The page switcher at the bottom right of every list: "8 / page", previous, 1 / 3, next. The same one is used under the cards. */
-export function Pager({ total, page, size, onPage, onSize }: { total: number; page: number; size: number; onPage: (n: number) => void; onSize: (n: number) => void }) {
+/** The page switcher at the bottom right of every list: previous, 1 / 3, next. Every page holds 8 rows. The same one is used under the cards. */
+export function Pager({ total, page, size, onPage }: { total: number; page: number; size: number; onPage: (n: number) => void; onSize?: (n: number) => void }) {
   const pages = Math.max(1, Math.ceil(total / size))
   const active = Math.min(page, pages)
-  return <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 text-sm text-erp-muted"><span>{total} {total === 1 ? 'record' : 'records'}</span><div className="flex items-center gap-1"><select aria-label="Rows per page" className={`${control} !w-auto`} value={size} onChange={(e) => onSize(Number(e.target.value))}>{[8, 15, 25].map((n) => <option key={n} value={n}>{n} / page</option>)}</select><button type="button" className={flat} aria-label="Previous page" disabled={active === 1} onClick={() => onPage(active - 1)}><Icon name="left"/></button><span className="whitespace-nowrap" dir="ltr">{active} / {pages}</span><button type="button" className={flat} aria-label="Next page" disabled={active === pages} onClick={() => onPage(active + 1)}><Icon name="right"/></button></div></div>
+  return <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 text-sm text-erp-muted"><span>{total} {total === 1 ? 'record' : 'records'}</span><div className="flex items-center gap-1"><button type="button" className={flat} aria-label="Previous page" disabled={active === 1} onClick={() => onPage(active - 1)}><Icon name="left"/></button><span className="whitespace-nowrap" dir="ltr">{active} / {pages}</span><button type="button" className={flat} aria-label="Next page" disabled={active === pages} onClick={() => onPage(active + 1)}><Icon name="right"/></button></div></div>
 }
 /** A list whose pages, search and filter are done by the server (Clients): the Table only shows what it is given. */
-export type ServerPaging = { query: string; filter: string; total: number; page: number; size: number; choices: string[]; loading?: boolean; onPage: (n: number) => void; onSize: (n: number) => void; onQuery: (q: string) => void; onFilter: (v: string) => void }
+export type ServerPaging = { query: string; filter: string; total: number; page: number; size: number; choices: string[]; allLabel?: string; loading?: boolean; skeleton?: boolean; onPage: (n: number) => void; onSize: (n: number) => void; onQuery: (q: string) => void; onFilter: (v: string) => void }
 
 /** The "..." button of a row: a small menu (view, edit, assign ...). It is placed with fixed coordinates so the scrolling table never clips it. */
 export function RowMenu({ items, label }: { items: { label: string; icon: string; run: () => void }[]; label: string }) {
@@ -81,8 +82,13 @@ export function RowMenu({ items, label }: { items: { label: string; icon: string
     </div>}
   </div>
 }
+/** A grey pulsing block: stands where data will appear while it loads. */
+export const Bone = ({ className = '' }: { className?: string }) => <span aria-hidden="true" className={`block animate-pulse bg-[#E9E7E3] ${className.includes('rounded') ? '' : 'rounded-md'} ${className}`}/>
+export function PagerSkeleton() {
+  return <div className="flex items-center justify-between px-3.5 py-3"><Bone className="h-4 w-20"/><Bone className="h-7 w-28"/></div>
+}
 export type Column = { key: string; label: string; type?: 'cash' | 'date' | 'badge' }
-export function Table({ name, rows, columns, action, compact = false, avatar, server, menu }: { name: string; rows: Entry[]; columns: Column[]; compact?: boolean; avatar?: 'clients' | 'suppliers' | 'employees' | 'products'; server?: ServerPaging; menu?: (row: Entry) => { label: string; icon: string; run: () => void }[]; action?: (row: Entry) => void }) {
+export function Table({ name, rows, columns, action, compact = false, avatar, server, menu, toolbar }: { toolbar?: ReactNode; name: string; rows: Entry[]; columns: Column[]; compact?: boolean; avatar?: 'clients' | 'suppliers' | 'employees' | 'products'; server?: ServerPaging; menu?: (row: Entry) => { label: string; icon: string; run: () => void }[]; action?: (row: Entry) => void }) {
   const [query, setQuery] = useState(server?.query ?? '')
   const [filter, setFilter] = useState(server?.filter ?? '')
   const [sort, setSort] = useState<{ key: string; reverse: boolean }>()
@@ -98,30 +104,53 @@ export function Table({ name, rows, columns, action, compact = false, avatar, se
   const active = Math.min(server ? server.page : page, pages)
   return <section className={`min-w-0 ${compact ? '' : card} ${server?.loading ? 'opacity-70' : ''}`} aria-label={name} aria-busy={server?.loading}>
     {!compact && <div className="flex flex-wrap items-center gap-2 border-b border-erp-line p-3.5">
-      <label className="relative min-w-0 grow sm:max-w-64"><Icon name="search" className="absolute top-3.5 start-3 size-4 text-erp-muted"/><input aria-label={`Search ${name}`} placeholder={`Search ${name.toLowerCase()}…`} className={`${control} ps-9`} value={query} onChange={(e) => { setQuery(e.target.value); setPage(1); server?.onQuery(e.target.value) }}/></label>
-      {choices.length > 0 && <select aria-label={`Filter ${name}`} className={`${control} !w-auto max-w-full`} value={filter} onChange={(e) => { setFilter(e.target.value); setPage(1); server?.onFilter(e.target.value) }}><option value="">All {columns.find((c) => c.key === filterKey)?.label.toLowerCase()}</option>{choices.map((option) => <option key={option}>{option}</option>)}</select>}
+      <label className="relative min-w-0 grow basis-48"><Icon name="search" className="absolute top-3.5 start-3 size-4 text-erp-muted"/><input aria-label={`Search ${name}`} placeholder={`Search ${name.toLowerCase()}…`} className={`${control} ps-9`} value={query} onChange={(e) => { setQuery(e.target.value); setPage(1); server?.onQuery(e.target.value) }}/></label>
+      {choices.length > 0 && <select aria-label={`Filter ${name}`} className={`${control} !w-auto max-w-full`} value={filter} onChange={(e) => { setFilter(e.target.value); setPage(1); server?.onFilter(e.target.value) }}><option value="">{server?.allLabel ?? `All ${columns.find((c) => c.key === filterKey)?.label.toLowerCase()}`}</option>{choices.map((option) => <option key={option}>{option}</option>)}</select>}
+      {toolbar}
     </div>}
     <div className="relative overflow-x-auto" tabIndex={0} role="region" aria-label={`${name} table`}>
       <table className="w-full text-start text-sm">
         <thead className="bg-erp-bg/60 text-erp-muted"><tr>{columns.map((c) => <th key={c.key} scope="col" aria-sort={sort?.key === c.key ? sort.reverse ? 'descending' : 'ascending' : undefined} className="whitespace-nowrap px-4 font-medium"><button type="button" className="flex min-h-11 items-center gap-1 text-start hover:text-erp-primary" onClick={() => { setSort({ key: c.key, reverse: sort?.key === c.key ? !sort.reverse : false }); setPage(1) }}>{c.label}{sort?.key === c.key && <Icon name="down" className={`size-3.5 ${sort.reverse ? '' : 'rotate-180'}`}/>}</button></th>)}{action && <th scope="col" className="px-3"><span className="sr-only">Actions</span></th>}</tr></thead>
-        <tbody>{(compact || server ? matches : matches.slice((active - 1) * pageSize, active * pageSize)).map((r) => <tr key={r.id} className="border-t border-erp-line hover:bg-erp-bg/50">
+        <tbody>{server?.skeleton ? Array.from({ length: 8 }, (_, i) => <tr key={i} className="border-t border-erp-line" aria-hidden="true">{columns.map((c, j) => <td key={c.key} className="px-4 py-3.5">{avatar && c.key === 'name' ? <span className="flex items-center gap-2.5"><Bone className="size-8 shrink-0 rounded-full"/><Bone className="h-4 w-28"/></span> : <Bone className={`h-4 ${j === 0 ? 'w-16' : c.type === 'badge' ? 'w-16 rounded-full' : j % 3 === 0 ? 'w-24' : 'w-32'}`}/>}</td>)}{action && <td className="px-2"><Bone className="mx-auto size-6"/></td>}</tr>) : (compact || server ? matches : matches.slice((active - 1) * pageSize, active * pageSize)).map((r) => <tr key={r.id} className="border-t border-erp-line hover:bg-erp-bg/50">
           {columns.map((c, i) => <td key={c.key} className={`px-4 py-2.5 ${c.type || i === 0 ? 'whitespace-nowrap' : ''} ${i === 0 ? 'font-semibold text-erp-primary' : ''}`}>
             {avatar && c.key === 'name' ? <span className="flex items-center gap-2.5"><img src={personPicture(r, avatar)} alt="" className="size-8 shrink-0 rounded-full object-cover"/>{r[c.key] ?? '—'}</span> : c.type === 'badge' ? <Badge value={String(r[c.key] ?? '—')}/> : c.type === 'cash' ? cash(Number(r[c.key]) || 0) : c.type === 'date' ? pretty(String(r[c.key] ?? '')) : r[c.key] ?? '—'}
           </td>)}
           {action && <td className="px-2">{menu && !compact ? <RowMenu items={menu(r)} label={`Actions for ${r.id}`}/> : <button type="button" className={flat} aria-label={`Open ${r.id}`} onClick={() => action(r)}><Icon name={compact ? 'right' : 'more'}/></button>}</td>}
         </tr>)}
-        {!matches.length && <tr><td colSpan={columns.length + (action ? 1 : 0)} className="px-4 py-10 text-center text-erp-muted">No matching {name.toLowerCase()}.</td></tr>}</tbody>
+        {!matches.length && !server?.skeleton && <tr><td colSpan={columns.length + (action ? 1 : 0)} className="px-4 py-10 text-center text-erp-muted">No matching {name.toLowerCase()}.</td></tr>}</tbody>
       </table>
     </div>
-    {!compact && <div className="border-t border-erp-line"><Pager total={count} page={active} size={pageSize} onPage={(n) => (server ? server.onPage(n) : setPage(n))} onSize={(n) => { if (server) server.onSize(n); else { setSize(n); setPage(1) } }}/></div>}
+    {!compact && <div className="border-t border-erp-line">{server?.skeleton ? <PagerSkeleton/> : <Pager total={count} page={active} size={pageSize} onPage={(n) => (server ? server.onPage(n) : setPage(n))} onSize={(n) => { if (server) server.onSize(n); else { setSize(n); setPage(1) } }}/>}</div>}
   </section>
 }
 
-export function Modal({ title, close, children, print = false }: { title: string; close: () => void; children: ReactNode; print?: boolean }) {
+export function Modal({ title, close, children, print = false, wide = false, aside }: { title: string; close: () => void; children: ReactNode; print?: boolean; wide?: boolean; aside?: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => { ref.current?.showModal() }, [])
-  return <dialog ref={ref} onCancel={close} aria-labelledby="erp-modal-title" className={`m-auto max-h-[90dvh] w-[min(94vw,54rem)] overflow-y-auto rounded-xl border border-erp-line bg-white p-5 text-erp-text shadow-xl backdrop:bg-[#141414]/30 sm:p-6 ${print ? 'erp-print' : ''}`}>
-    <div className="mb-8 flex items-center justify-between gap-2 border-b border-erp-line pb-4"><h2 id="erp-modal-title" className="text-xl font-semibold tracking-tight">{title}</h2><button type="button" onClick={close} className={`${flat} print:hidden`} aria-label="Close dialog"><Icon name="close"/></button></div>{children}
+  // with an aside: two separate boxes on the blurred page: the form in a white modal and, free-standing beside it, the live preview on a dark box
+  if (aside) return <dialog ref={ref} onCancel={close} aria-labelledby="erp-modal-title" className="erp-print m-auto max-h-[94dvh] w-[min(96vw,80rem)] overflow-y-auto border-0 bg-transparent p-0 text-erp-text shadow-none outline-none backdrop:bg-[#141414]/40 backdrop:backdrop-blur-sm lg:overflow-visible">
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,30rem)_minmax(0,1fr)] print:block">
+      <div className="rounded-xl border border-erp-line bg-white p-5 shadow-xl sm:p-6 lg:max-h-[90dvh] lg:overflow-y-auto print:hidden">
+        <div className="mb-6 flex items-center justify-between gap-2 border-b border-erp-line pb-4"><h2 id="erp-modal-title" className="text-xl font-semibold tracking-tight">{title}</h2><button type="button" onClick={close} className={flat} aria-label="Close dialog"><Icon name="close"/></button></div>{children}
+      </div>
+      <div className="flex min-w-0 flex-col rounded-xl bg-[#1f1f1f] p-5 shadow-xl lg:max-h-[90dvh] lg:overflow-y-auto print:max-h-none print:bg-transparent print:p-0 print:shadow-none">{aside}</div>
+    </div>
+  </dialog>
+  return <dialog ref={ref} onCancel={close} aria-labelledby="erp-modal-title" className={`m-auto max-h-[90dvh] ${wide ? 'w-[min(96vw,84rem)]' : 'w-[min(94vw,54rem)]'} overflow-y-auto rounded-xl border border-erp-line bg-white p-5 text-erp-text shadow-xl backdrop:bg-[#141414]/30 sm:p-6 ${print ? 'erp-print' : ''}`}>
+    <div className={`mb-8 flex items-center justify-between gap-2 border-b border-erp-line pb-4 ${wide ? 'print:hidden' : ''}`}><h2 id="erp-modal-title" className="text-xl font-semibold tracking-tight">{title}</h2><button type="button" onClick={close} className={`${flat} print:hidden`} aria-label="Close dialog"><Icon name="close"/></button></div>{children}
+  </dialog>
+}
+/** A record's details: a panel that slides in from the side (the page behind stays visible, softly blurred). */
+export function Drawer({ close, header, footer, aside, children }: { close: () => void; header: ReactNode; footer?: ReactNode; aside?: ReactNode; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => { ref.current?.showModal(); ref.current?.focus() }, [])
+  return <dialog ref={ref} onCancel={close} onClick={(e) => { if (e.target === ref.current) close() }} aria-label="Details" tabIndex={-1} className="erp-drawer outline-none fixed inset-y-0 start-auto end-0 m-0 h-dvh max-h-none w-[min(100vw,48rem)] max-w-none overflow-visible border-0 bg-transparent p-0 text-erp-text sm:my-3 sm:me-3 sm:h-[calc(100dvh-1.5rem)]">
+    {aside && <div className="absolute end-full top-[89px] me-3 hidden xl:block">{aside}</div>}
+    <div className="flex h-full flex-col overflow-hidden bg-white shadow-2xl sm:rounded-2xl">
+      <div className="flex items-center gap-3 border-b border-erp-line p-5">{header}<button type="button" onClick={close} className="grid size-8 shrink-0 place-items-center rounded-full bg-[#2B2B2B] text-white transition-colors hover:bg-[#1A1A1A]" aria-label="Close details"><Icon name="close" className="size-4"/></button></div>
+      <div className="erp-drawer-body min-h-0 grow overflow-y-auto px-6 py-4">{children}</div>
+      {footer && <div className="flex flex-wrap items-center gap-2 border-t border-erp-line p-4">{footer}</div>}
+    </div>
   </dialog>
 }
 export function Field({ label, children, required = false }: { label: string; children: ReactNode; required?: boolean }) {

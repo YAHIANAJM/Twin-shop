@@ -13,7 +13,7 @@ const write = writeLimit()
 
 const SUPPLIERS = (agg: string) => `(select ${agg} from product_suppliers ps join suppliers s on s.id = ps.supplier_id where ps.product_id = p.id)`
 const COLUMNS = `p.code as id, p.sku, p.name, coalesce(p.category_text, '') as category, p.unit, initcap(p.status::text) as status,
-  p.selling_price::float8 as price, p.selling_price::float8 as cost, p.min_stock::float8 as minimum, p.reserved::float8 as reserved, coalesce(p.description, '') as description,
+  p.selling_price::float8 as price, p.selling_price::float8 as cost, p.min_stock::float8 as minimum, p.stock_qty::float8 as stock, p.reserved::float8 as reserved, coalesce(p.description, '') as description,
   coalesce(${SUPPLIERS('array_agg(s.code order by s.company_name)')}, '{}') as "supplierIds",
   coalesce(${SUPPLIERS("string_agg(s.company_name, ', ' order by s.company_name)")}, '') as suppliers,
   p.avatar_seed as "avatarSeed", p.avatar_image as "avatarImage", p.version, p.created_at as "createdAt"`

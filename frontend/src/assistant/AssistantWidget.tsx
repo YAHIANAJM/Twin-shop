@@ -9,7 +9,7 @@ import Orb, { type Mood } from './Orb'
 //            (the sidebar scrolls first if the item is out of view), it "clicks" it, then flies back.
 
 const BASE = 104 // the orb is drawn at this size and scaled with CSS (so every move is a smooth transform)
-const CORNER = 96
+const CORNER = 76
 const GUIDE = 46
 const FLY_MS = 1000
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))

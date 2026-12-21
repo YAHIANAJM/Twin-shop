@@ -7,6 +7,8 @@ import { authRouter } from './auth/routes'
 import { employeesRouter } from './people/employees'
 import { clientsRouter, suppliersRouter } from './people/parties'
 import { productsRouter } from './people/products'
+import { deliveriesRouter } from './sales/deliveries'
+import { stockRouter } from './sales/stock'
 import { usersRouter } from './users/routes'
 import { env } from './config/env'
 import { query } from './db/pool'
@@ -48,6 +50,8 @@ app.use('/api/clients', clientsRouter)
 app.use('/api/suppliers', suppliersRouter)
 app.use('/api/employees', employeesRouter)
 app.use('/api/products', productsRouter)
+app.use('/api/deliveries', deliveriesRouter)
+app.use('/api/stock', stockRouter)
 app.use('/api/assistant', assistantRouter)
 
 

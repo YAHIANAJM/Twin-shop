@@ -26,6 +26,12 @@
   .erp-print::backdrop { display: none; }
 }
 
+@keyframes drawer-in { from { transform: translateX(2.5rem); opacity: 0; } to { transform: none; opacity: 1; } }
+.erp-drawer[open] { animation: drawer-in .22s ease-out; }
+[dir='rtl'] .erp-drawer[open] { animation-name: drawer-in-rtl; }
+@keyframes drawer-in-rtl { from { transform: translateX(-2.5rem); opacity: 0; } to { transform: none; opacity: 1; } }
+.erp-drawer::backdrop { background: rgb(20 20 20 / .28); backdrop-filter: blur(3px); }
+
 @layer base {
   /* Arabic: fonts every phone and PC already has, so nothing extra is downloaded. */
   html:lang(ar) body, html:lang(ar) button, html:lang(ar) input, html:lang(ar) select, html:lang(ar) textarea {
@@ -68,11 +74,11 @@
 }
 
 /* Thin charcoal scrollbars (sidebar, tables) */
-nav[aria-label='ERP modules'], .overflow-x-auto { scrollbar-width: thin; scrollbar-color: #2B2B2B transparent; }
-nav[aria-label='ERP modules']::-webkit-scrollbar, .overflow-x-auto::-webkit-scrollbar { width: 4px; height: 4px; }
-nav[aria-label='ERP modules']::-webkit-scrollbar-thumb, .overflow-x-auto::-webkit-scrollbar-thumb { background: #2B2B2B; border-radius: 999px; }
-nav[aria-label='ERP modules']::-webkit-scrollbar-track, .overflow-x-auto::-webkit-scrollbar-track { background: transparent; }
-nav[aria-label='ERP modules']::-webkit-scrollbar-button, .overflow-x-auto::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+nav[aria-label='ERP modules'], .overflow-x-auto, .erp-drawer-body { scrollbar-width: thin; scrollbar-color: #2B2B2B transparent; }
+nav[aria-label='ERP modules']::-webkit-scrollbar, .overflow-x-auto::-webkit-scrollbar, .erp-drawer-body::-webkit-scrollbar { width: 4px; height: 4px; }
+nav[aria-label='ERP modules']::-webkit-scrollbar-thumb, .overflow-x-auto::-webkit-scrollbar-thumb, .erp-drawer-body::-webkit-scrollbar-thumb { background: #2B2B2B; border-radius: 999px; }
+nav[aria-label='ERP modules']::-webkit-scrollbar-track, .overflow-x-auto::-webkit-scrollbar-track, .erp-drawer-body::-webkit-scrollbar-track { background: transparent; }
+nav[aria-label='ERP modules']::-webkit-scrollbar-button, .overflow-x-auto::-webkit-scrollbar-button, .erp-drawer-body::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
 
 /* One look for every dropdown in the app (Chrome / Edge style the real menu; other browsers keep the normal one) */
 @supports (appearance: base-select) {
