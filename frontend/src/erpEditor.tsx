@@ -8,7 +8,7 @@ import { ReceiptTicket } from './PaymentReceipt'
 const methods = ['Bank transfer', 'Cash', 'Check', 'Card']
 const attendanceStatuses = ['Present', 'Absent', 'Late', 'On Leave']
 const prefixes: Partial<Record<Key, string>> = { clients:'CL',suppliers:'SUP',products:'PR',categories:'CAT',expenses:'EXP',employees:'EMP',users:'USR',attendance:'ATT',payroll:'PRL',movements:'STK' }
-export type EditState = { key: Key; id?: string; party?: string; invoice?: string; links?: string[]; date?: string; bulk?: boolean; scan?: boolean }
+export type EditState = { key: Key; id?: string; party?: string; invoice?: string; links?: string[]; date?: string; bulk?: boolean; scan?: boolean; auto?: boolean }
 type Props = { store: Store; edit: EditState; close: () => void; commit: (store: Store, name: string, detail: string) => void; workspace?: string }
 export default function Editor({ store, edit, close, commit, workspace = 'Twin Shop' }: Props) {
   const key = edit.key === 'stock' ? 'movements' : edit.key
@@ -67,7 +67,7 @@ export default function Editor({ store, edit, close, commit, workspace = 'Twin S
   const changeLine = (index: number, update: Partial<Line>) => setLines((prior) => prior.map((line, i) => i === index ? { ...line, ...update } : line))
   let fields: ReactNode
   if (key === 'deliveries') fields = <>
-    {grid(<>{field('Delivery no.', <input value={deliveryId || 'Assigned on save'} readOnly className={`${control} bg-erp-bg`}/>)}{partySelect(store.clients, 'Client')}{dateInput()}{text('time','Time',false,'time',String(note?.time ?? ''))}{field('Related sales invoice', <select className={control} value={billId || linked(store, deliveryId)?.id || ''} disabled={!party || !!linked(store, deliveryId)} onChange={(e) => setBillId(e.target.value)}>{option('', 'None')}{store.invoices.filter((b) => b.type === 'Sales' && b.party === party).map((b) => option(b.id,b.id))}</select>)}</>)}
+    {grid(<>{partySelect(store.clients, 'Client')}{dateInput()}{text('time','Time',false,'time',String(note?.time ?? ''))}{field('Related sales invoice', <select className={control} value={billId || linked(store, deliveryId)?.id || ''} disabled={!party || !!linked(store, deliveryId)} onChange={(e) => setBillId(e.target.value)}>{option('', 'None')}{store.invoices.filter((b) => b.type === 'Sales' && b.party === party).map((b) => option(b.id,b.id))}</select>)}</>)}
     <fieldset className="grid gap-2"><legend className="mb-2 text-sm font-semibold">Product lines</legend>
       {lines.map((line, i) => <div key={i} className="grid grid-cols-2 items-end gap-2 rounded-lg border border-erp-line p-2.5 sm:grid-cols-[2fr_1fr_1fr_auto_auto]">
         {field('Product / SKU', <select value={line.product} className={control} required onChange={(e) => {const product = store.products.find((p) => p.id === e.target.value);changeLine(i,{product:e.target.value,price:Number(product?.price ?? 0)})}}>{option('','Select…')}{store.products.filter((p) => p.status === 'Active' || p.id === line.product).map((p) => option(p.id, `${p.sku} · ${p.name}`))}</select>)}
@@ -82,14 +82,17 @@ export default function Editor({ store, edit, close, commit, workspace = 'Twin S
     {field('Notes', <textarea className={control} name="notes" defaultValue={note?.notes} rows={2}/>)}<p className="text-sm text-erp-muted">The delivery opens now. When the goods are handed over, mark it as delivered from its details: the stock goes out at that moment. This is not proof of payment.</p>
   </>
   else if (key === 'invoices' && scan) fields = <>
-    <div className="grid grid-cols-2 gap-3">{field('Invoice type', <select className={control} value={kind} disabled={!!bill} onChange={(e) => {setKind(e.target.value);setParty('')}}>{option('Sales','Sales')}{option('Purchase','Purchase')}</select>)}{partySelect(kind === 'Sales' ? store.clients : store.suppliers, kind === 'Sales' ? 'Client' : 'Supplier')}
+    {partySelect(store.clients, 'Client')}
+    <div className="grid grid-cols-2 gap-3">
       {field('Date', <input className={control} name="date" type="date" required value={issue} onChange={(e) => setIssue(e.target.value)}/>)}{field('Due date', <input className={control} name="due" type="date" required value={due} onChange={(e) => setDue(e.target.value)}/>)}</div>
     {field('Invoice total', <input className={control} type="number" required min="0.01" step=".01" value={scanTotal} onChange={(e) => setScanTotal(e.target.value)}/>)}
     {field('Notes', <textarea className={control} name="notes" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)}/>)}
     <UploadTile wide file={file} onFile={setFile} preview={preview} label="Scanned invoice" hint="Photo, scan or PDF of the paper invoice"/>
   </>
   else if (key === 'invoices') fields = <>
-    <div className="grid grid-cols-2 gap-3">{field('Invoice type', <select className={control} value={kind} disabled={!!bill} onChange={(e) => {setKind(e.target.value);setParty('');setIds([])}}>{option('Sales','Sales')}{option('Purchase','Purchase')}</select>)}{partySelect(kind === 'Sales' ? store.clients : store.suppliers, kind === 'Sales' ? 'Client' : 'Supplier')}
+    {edit.auto && !bill && <p role="status" className="rounded-lg bg-erp-bg p-2.5 text-sm font-medium">Filled in from the delivery you just saved. Press Save to create the invoice, or Cancel to skip it: nothing is kept as a draft.</p>}
+    {partySelect(store.clients, 'Client')}
+    <div className="grid grid-cols-2 gap-3">
       {field('Date', <input className={control} name="date" type="date" required value={issue} onChange={(e) => setIssue(e.target.value)}/>)}{field('Due date', <input className={control} name="due" type="date" required value={due} onChange={(e) => setDue(e.target.value)}/>)}</div>
     {kind === 'Sales' && party && <fieldset className="max-h-44 overflow-auto rounded-lg border border-erp-line p-2.5"><legend className="px-2 text-sm font-semibold">Deliveries to link</legend>{linkedDeliveries.map((d) => <label key={d.id} className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={ids.includes(d.id)} onChange={() => setIds((prior) => prior.includes(d.id) ? prior.filter((id) => id !== d.id) : [...prior,d.id])}/>{d.id} · {cash(amount(d))}</label>)}{!linkedDeliveries.length && <p className="p-2 text-sm text-erp-muted">No available delivery notes for this client.</p>}</fieldset>}
     {ids.length ? <p className="rounded-lg bg-erp-bg p-2.5 text-sm">Invoice total: <strong>{cash(linkedTotal)}</strong><span className="mt-1 block text-erp-muted">The linked deliveries give the items and the total. Unlink them to type the items yourself.</span></p>
@@ -123,7 +126,7 @@ export default function Editor({ store, edit, close, commit, workspace = 'Twin S
     {kind === 'Purchase receipt' ? <>{text('reference','Supplier invoice / reference',true)}{related('party','Supplier',store.suppliers,true)}</> : text('reference','Reason / reference',true)}
     <p className="text-sm text-erp-muted">Saving confirms this movement and updates stock. Each confirmed movement remains in the audit history.</p>
   </>
-  else if (key === 'clients' || key === 'suppliers') fields = <>{text('name','Company name',true)}{grid(<>{text('contact','Contact person',true)}{text('phone','Phone',false,'tel')}{text('email','Email',false,'email')}{select('status','Status',['Active','Inactive'])}</>)}{text('address','Address')}</>
+  else if (key === 'clients' || key === 'suppliers') fields = <>{text('name','Company name',true)}{grid(<>{text('contact','Contact person',true)}{text('phone','Phone',false,'tel')}{text('address','Address')}{select('status','Status',['Active','Inactive'])}</>)}</>
   else if (key === 'products') fields = <>{grid(<>{text('name','Product name',true)}{text('sku','SKU',true)}{related('category','Category',store.categories)}{related('supplier','Supplier',store.suppliers,true)}{number('cost','Purchase price')}{number('price','Selling price')}{select('unit','Unit',['Piece','Meter','Roll','Box','Kilogram'])}{select('status','Status',['Active','Inactive'])}{number('minimum','Minimum stock',old('minimum') || 0,0,'1')}{number('reserved','Reserved stock',old('reserved') || 0,0,'1')}</>)}{text('description','Description')}{attachment('Product image (optional)','image/*')}{preview && <img src={preview} alt="Selected product image" className="size-20 rounded-lg object-cover" onError={(e) => {e.currentTarget.hidden = true}}/>}</>
   else if (key === 'expenses') fields = <>{text('description','Description',true)}{grid(<>{select('category','Category',expenseCategories)}{number('total','Amount',old('total'),0.01)}{dateInput()}{select('method','Payment method',methods)}{select('status','Payment status',['Paid','Unpaid'])}</>)}{attachment('Receipt attachment (optional)')}</>
   else if (key === 'employees') fields = <>{text('name','Full name',true)}{grid(<>{text('cin','CIN (national ID card)',true)}{text('phone','Phone',false,'tel')}{text('position','Position',true)}{text('department','Department',true)}{dateInput('date','Employment date')}{number('rate','Salary per day (USD)')}{select('status','Status',['Active','Inactive'])}</>)}{attachment('Employee document (optional)')}</>

@@ -43,13 +43,14 @@ const body = z.object({
   name: text(120).min(1),
   contact: text(120).min(1),
   phone: text(40).min(1),
-  email: z.string().trim().toLowerCase().email().max(254),
+  // Optional: clients have no email any more; when it is left out, the saved one is kept.
+  email: z.union([z.literal(''), z.string().trim().toLowerCase().email().max(254)]).optional(),
   address: text(250).min(1),
   status: z.enum(['Active', 'Inactive']).default('Active'),
   avatarSeed: text(80).nullable().optional(),
   avatarImage,
 })
-const BAD = 'All fields are required, and the email must be valid'
+const BAD = 'Name, contact, phone and address are required, and an email must be valid'
 
 export function partyRouter(table: 'clients' | 'suppliers', page: string, lookupPages: string[]) {
   const router = Router()
@@ -91,7 +92,7 @@ export function partyRouter(table: 'clients' | 'suppliers', page: string, lookup
       const { rows } = await query(
         `insert into ${table} (company_name, contact_person, phone, email, address, status, avatar_seed, avatar_image, created_by)
          values ($1,$2,nullif($3,''),nullif($4,''),nullif($5,''),lower($6)::record_status,$7,$8,$9) returning ${COLUMNS}`,
-        [d.name, d.contact, d.phone, d.email, d.address, d.status, d.avatarSeed ?? null, d.avatarImage ?? null, req.user!.sub])
+        [d.name, d.contact, d.phone, d.email ?? null, d.address, d.status, d.avatarSeed ?? null, d.avatarImage ?? null, req.user!.sub])
       console.log(`${log} ${req.user!.code} created ${rows[0].id}`)
       res.status(201).json({ client: rows[0], row: rows[0] })
     } catch (err) { dbError(res, err, `${table} create`) }
@@ -105,12 +106,12 @@ export function partyRouter(table: 'clients' | 'suppliers', page: string, lookup
     const code = String(req.params.code)
     try {
       const { rows } = await query(
-        `update ${table} set company_name=$1, contact_person=$2, phone=nullif($3,''), email=nullif($4,''), address=nullif($5,''), status=lower($6)::record_status,
+        `update ${table} set company_name=$1, contact_person=$2, phone=nullif($3,''), email = case when $4::text is null then email else nullif($4,'') end, address=nullif($5,''), status=lower($6)::record_status,
                 avatar_seed = coalesce($7, avatar_seed),
                 avatar_image = case when $9::boolean then $8 else avatar_image end,
                 version = version + 1, updated_at = now()
           where code = $10 and version = $11 returning ${COLUMNS}`,
-        [d.name, d.contact, d.phone, d.email, d.address, d.status, d.avatarSeed ?? null, d.avatarImage ?? null, d.avatarImage !== undefined, code, d.version])
+        [d.name, d.contact, d.phone, d.email ?? null, d.address, d.status, d.avatarSeed ?? null, d.avatarImage ?? null, d.avatarImage !== undefined, code, d.version])
       if (rows[0]) { console.log(`${log} ${req.user!.code} updated ${rows[0].id}`); return res.json({ client: rows[0], row: rows[0] }) }
       const exists = (await query(`select 1 from ${table} where code = $1`, [code])).rows.length > 0
       return exists ? fail(res, 409, 'VERSION_CONFLICT', 'This record was changed by someone else. Reload and try again.') : fail(res, 404, 'NOT_FOUND', 'Not found')

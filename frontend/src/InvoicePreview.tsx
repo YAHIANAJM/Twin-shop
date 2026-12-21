@@ -101,7 +101,7 @@ export function buildSheet(store: Store, workspace: string, o: {
   ids: string[]; items: InvoiceItem[]; notes: string; status: SheetStatus; paid?: number
 }): SheetData {
   const person = [...store.clients, ...store.suppliers].find((p) => p.id === o.party)
-  const other: SheetParty = { name: person ? String(person.name) : '', lines: [person?.address, person?.email, person?.phone].filter(Boolean).map(String) }
+  const other: SheetParty = { name: person ? String(person.name) : '', lines: [person?.address, person?.phone].filter(Boolean).map(String) }
   const mine: SheetParty = { name: workspace, lines: [] }
   const picked = o.ids.length ? store.deliveries.filter((d) => o.ids.includes(d.id)) : []
   const items: SheetItem[] = picked.length

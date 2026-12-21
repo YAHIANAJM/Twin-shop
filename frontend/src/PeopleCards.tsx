@@ -38,7 +38,6 @@ function Card({ kind, r, open }: { kind: PeopleKind; r: Entry; open: (id: string
     </dl>
     <div className="flex items-stretch divide-x divide-[#e9e9e9] border-t border-[#eee] bg-[#f4f4f4]" role="group" aria-label="Actions">
       {r.phone ? <a className={act} href={`tel:${r.phone}`} aria-label={`Call ${name}`} title="Call"><Icon name="phone" className="size-4"/></a> : null}
-      {r.email ? <a className={act} href={`mailto:${r.email}`} aria-label={`Email ${name}`} title="Email"><Icon name="mail" className="size-4"/></a> : null}
       <button type="button" className={act} onClick={() => open(r.id)} aria-label={`Open ${r.id}`} title="Open"><Icon name="right" className="size-4"/></button>
     </div>
   </article>

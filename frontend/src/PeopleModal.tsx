@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { ApiError } from './auth/AuthContext'
-import { avatarFor, shapesFor, shopFor } from './avatar'
+import { avatarFor, clientAvatar, shapesFor, supplierAvatar } from './avatar'
 import { day } from './erpData'
 import { Field, Icon, Modal, button, control, primary } from './erpUI'
 import type { Entry } from './erpData'
@@ -32,7 +32,7 @@ export default function PeopleModal({ kind, row, close, saved, suppliers = [] }:
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const pick = useRef<HTMLInputElement>(null)
-  const draw = kind === 'suppliers' ? shopFor : kind === 'products' ? shapesFor : avatarFor
+  const draw = kind === 'suppliers' ? () => supplierAvatar : kind === 'products' ? shapesFor : kind === 'clients' ? () => clientAvatar : avatarFor
 
   async function onFile(file?: File) {
     if (!file) return
@@ -47,7 +47,7 @@ export default function PeopleModal({ kind, row, close, saved, suppliers = [] }:
       ? { name: v('name'), sku: v('sku'), category: v('category'), price: Number(v('price')), unit: v('unit'), status: v('status'), minimum: Number(v('minimum')), reserved: Number(v('reserved')), description: v('description'), ...(row || !v('supplier') ? {} : { supplier: v('supplier') }) }
       : kind === 'employees'
       ? { name: v('name'), cin: v('cin'), phone: v('phone'), position: v('position'), department: v('department'), date: v('date'), rate: Number(v('rate')), status: v('status') }
-      : { name: v('name'), contact: v('contact'), phone: v('phone'), email: v('email'), address: v('address'), status: v('status') }
+      : { name: v('name'), contact: v('contact'), phone: v('phone'), address: v('address'), status: v('status') }
     input.avatarSeed = seed
     input.avatarImage = image
     setBusy(true); setError('')
@@ -72,7 +72,7 @@ export default function PeopleModal({ kind, row, close, saved, suppliers = [] }:
           </div>
           <div className="flex gap-2">
             <button type="button" className={`${button} min-w-0 grow`} onClick={() => pick.current?.click()}><Icon name="upload" className="size-4"/>Upload image</button>
-            <button type="button" className={`${button} !px-0 size-10 shrink-0 sm:size-9`} aria-label="Suggest another avatar" title="Suggest another avatar" onClick={() => { setSeed(newSeed()); setImage(null) }}><Icon name="refresh" className="size-4"/></button>
+            {kind !== 'clients' && kind !== 'suppliers' && <button type="button" className={`${button} !px-0 size-10 shrink-0 sm:size-9`} aria-label="Suggest another avatar" title="Suggest another avatar" onClick={() => { setSeed(newSeed()); setImage(null) }}><Icon name="refresh" className="size-4"/></button>}
           </div>
           <input ref={pick} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={(e) => { void onFile(e.target.files?.[0]); e.target.value = '' }}/>
         </div>
@@ -107,10 +107,9 @@ export default function PeopleModal({ kind, row, close, saved, suppliers = [] }:
             <div className="grid gap-3.5 sm:grid-cols-2">
               {text('contact', 'Contact person', true)}
               {text('phone', 'Phone', true, 'tel')}
-              {text('email', 'Email', true, 'email')}
+              {text('address', 'Address', true)}
               {statusField}
             </div>
-            {text('address', 'Address', true)}
           </>}
         </div>
       </div>
