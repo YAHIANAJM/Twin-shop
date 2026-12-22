@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { cash, day, linked, looseBalance, nameOf, offset, pretty, remaining, status, stock, amount, weekStart, type Store } from './erpData'
+import HalftoneBg from './HalftoneBg'
 import { Badge, Icon, Table, button, card, control, primary } from './erpUI'
 import { PageHeader } from './erpToolbar'
 
@@ -50,6 +51,9 @@ export function FinancialChart({ store, from, to }: { store: Store; from: string
   </div>
 }
 
+/** The welcome changes with the hour of the day. */
+const greeting = () => { const h = new Date().getHours(); return h >= 5 && h < 12 ? 'Good morning' : h >= 12 && h < 18 ? 'Good afternoon' : h >= 18 && h < 22 ? 'Good evening' : 'Good night' }
+
 export function Dashboard({ store, userName, go, create, open, actions }: { store: Store; userName: string; go: (page: string) => void; create: (key: 'deliveries' | 'payments') => void; open: (key: 'deliveries' | 'expenses', id: string) => void; actions?: ReactNode }) {
   const state = useRange()
   const sales = store.invoices.filter((b) => b.type === 'Sales')
@@ -71,14 +75,10 @@ export function Dashboard({ store, userName, go, create, open, actions }: { stor
   return <div className="grid gap-5">
     <PageHeader title="Business overview" description="Monitor sales, stock, and expenses in one place." actions={<><RangePicker state={state}/>{actions}</>}/>
 
-    <section className="relative isolate overflow-hidden rounded-xl bg-erp-action px-5 py-5 text-erp-on-action sm:px-6">
-      <svg aria-hidden="true" viewBox="0 0 540 180" className="pointer-events-none absolute inset-y-0 end-0 -z-10 hidden h-full w-auto text-[#17181A]/45 md:block">
-        <defs><pattern id="erp-weave" width="44" height="44" patternUnits="userSpaceOnUse"><path d="M0 11 11 0m0 44 33-33M0 33 33 0m0 44 11-11M0 11l33 33M11 0l33 33M0 33l11 11M33 0l11 11" fill="none" stroke="currentColor" strokeOpacity=".37"/><circle cx="22" cy="22" r="1.5" fill="currentColor" fillOpacity=".6"/></pattern></defs>
-        <path d="M231 0h309v180H52Z" fill="url(#erp-weave)"/><path d="M312 0 132 180M435 0 255 180M538 14 372 180" fill="none" stroke="currentColor" strokeOpacity=".55"/>
-      </svg>
-      <p className="flex items-center gap-2 text-sm font-medium text-erp-on-action/80"><span className="size-2 rounded-full bg-erp-on-action"/>{pretty(day())}</p>
-      <h2 className="mt-1.5 text-[25px] leading-tight font-semibold tracking-[-0.035em] sm:text-[28px]">Welcome back, {userName.split(' ')[0]}.</h2>
-      <div className="mt-3 flex flex-wrap gap-2"><button type="button" className="inline-flex min-h-10 items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-[#17181A] px-3.5 text-sm font-medium text-white shadow-sm transition-colors hover:bg-black sm:min-h-9" onClick={() => create('payments')}><Icon name="wallet"/>Register Payment</button></div>
+    <section className="relative isolate flex min-h-[11rem] flex-col justify-start overflow-hidden rounded-xl bg-[#1b1f14] px-5 pt-7 pb-6 text-white sm:min-h-[13rem] sm:px-7 sm:pt-9 sm:pb-8">
+      <div className="absolute inset-0 -z-10 overflow-hidden"><HalftoneBg tile top={470}/></div>
+      <p className="flex items-center gap-2 text-sm font-medium text-white"><span className="size-2 rounded-full bg-white"/>{pretty(day())}</p>
+      <h2 className="mt-2 text-[28px] leading-tight font-semibold tracking-[-0.035em] text-white sm:text-[36px]">{greeting()}, {userName.split(' ')[0]}.</h2>
     </section>
 
     <div className="grid grid-cols-1 gap-3 min-[440px]:grid-cols-2 xl:grid-cols-4">

@@ -20,7 +20,7 @@ import InvoiceSheet, { sheetOfBill } from './InvoicePreview'
 import { personPicture } from './avatar'
 import { deliverDelivery, listDeliveries, listMovements, mergeDeliveries, recentDeliveries, type DeliveryRow } from './deliveriesApi'
 import { fetchPerson, lookupPeople, mergeRows, usePaged, usePeopleList, type PersonKind, type PersonRow } from './peopleApi'
-import { ExportMenu, InvoiceMenu, PageHeader, dark } from './erpToolbar'
+import { ExportMenu, InvoiceMenu, PageHeader, QuickMenu, dark } from './erpToolbar'
 import Toast from './erpToast'
 import { PurchaseModal, PurchasesModal } from './MaterialPurchase'
 import { listMaterials, type MaterialRow } from './materialsApi'
@@ -282,7 +282,12 @@ export default function GarmentOS() {
           </div>
         </header>
         <main ref={main} className="mx-auto max-w-[1660px] px-3 pt-3 pb-6 sm:px-8">
-          {page === 'Dashboard' && allowed(page) ? <Dashboard store={preview ? { ...store, clients: allowed('Clients') ? store.clients : [], suppliers: allowed('Suppliers') ? store.suppliers : [], products: allowed('Products') && allowed('Stock Overview') ? store.products : [], invoices: allowed('Invoices') ? store.invoices : [], payments: allowed('Payments') ? store.payments : [], deliveries: allowed('Deliveries') ? store.deliveries : [], expenses: allowed('Expenses') ? store.expenses : [], logs: allowed('Activity Logs') ? store.logs : [] } : store} userName={meName} go={go} actions={<>{allowed('Clients') && <button type="button" className={dark} onClick={() => setEdit({ key: 'clients' })}><Icon name="plus" className="size-4"/>{modules.clients.add}</button>}{allowed('Employees') && <button type="button" className={button} onClick={() => setEdit({ key: 'employees' })}><Icon name="plus" className="size-4"/>{modules.employees.add}</button>}{allowed('Deliveries') && <button type="button" className={button} onClick={() => setEdit({ key: 'deliveries' })}><Icon name="doc" className="size-4"/>{modules.deliveries.add}</button>}</>} create={(k) => allowed(modules[k].title) ? setEdit({key:k}) : announce('This action is not available for the current role.', true)} open={viewDetail}/>
+          {page === 'Dashboard' && allowed(page) ? <Dashboard store={preview ? { ...store, clients: allowed('Clients') ? store.clients : [], suppliers: allowed('Suppliers') ? store.suppliers : [], products: allowed('Products') && allowed('Stock Overview') ? store.products : [], invoices: allowed('Invoices') ? store.invoices : [], payments: allowed('Payments') ? store.payments : [], deliveries: allowed('Deliveries') ? store.deliveries : [], expenses: allowed('Expenses') ? store.expenses : [], logs: allowed('Activity Logs') ? store.logs : [] } : store} userName={meName} go={go} actions={<QuickMenu className={dark} label="Quick actions" items={[
+            ...(allowed('Clients') ? [{ label: modules.clients.add ?? 'Add Client', icon: 'plus', run: () => setEdit({ key: 'clients' }) }] : []),
+            ...(allowed('Employees') ? [{ label: modules.employees.add ?? 'Add Employee', icon: 'plus', run: () => setEdit({ key: 'employees' }) }] : []),
+            ...(allowed('Deliveries') ? [{ label: modules.deliveries.add ?? 'Open Delivery', icon: 'doc', run: () => setEdit({ key: 'deliveries' }) }] : []),
+            ...(allowed('Payments') ? [{ label: 'Register Payment', icon: 'wallet', run: () => setEdit({ key: 'payments' }) }] : []),
+          ]}/>} create={(k) => allowed(modules[k].title) ? setEdit({key:k}) : announce('This action is not available for the current role.', true)} open={viewDetail}/>
           : moduleHeading && key && allowed(page) ? <div className="grid gap-4">
             <PageHeader title={moduleHeading.title} description={moduleHeading.description} actions={<>
               {key === 'stock' && stockToggle}

@@ -1,4 +1,5 @@
 import type { FormEvent, ReactNode } from 'react'
+import HalftoneBg from '../HalftoneBg'
 import { LanguageSwitch } from '../i18n/LangContext'
 
 /** Sign-in and invitation pages: the form on one side, a rounded picture panel on the other. */
@@ -16,7 +17,7 @@ export default function AuthLayout({ onSubmit, children }: { onSubmit?: (e: Form
     </form>
     <aside aria-hidden="true" className="p-[30px] max-[860px]:hidden">
       <div className="relative grid size-full place-items-center overflow-hidden rounded-[28px] bg-[#1b1f14]">
-        <img src={`${import.meta.env.BASE_URL}login-bg.jpg`} alt="" className="absolute inset-0 size-full object-cover"/>
+        <HalftoneBg/>
         <img src={`${import.meta.env.BASE_URL}twinshop-logo.png`} alt="" className="relative w-[58%] max-w-[27rem] drop-shadow-[0_6px_24px_rgba(0,0,0,.25)]"/>
       </div>
     </aside>
