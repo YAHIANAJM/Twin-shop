@@ -39,22 +39,25 @@ const body = z.object({
   colorHex: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional(),
 })
 const colored = (name: string, color?: string | null) => (color ? `${name} · ${color}` : name)
-const BAD = 'Name, SKU and unit price are required'
+const BAD = 'Name, REF and unit price are required'
 const isDuplicate = (err: unknown) => (err as { code?: string }).code === '23505'
-const SKU_TAKEN = 'That SKU is already in use.'
+const SKU_TAKEN = 'That REF is already in use.'
 
 // GET /api/products?page=&pageSize=&q=&status=
 productsRouter.get('/', read, needs(['Products']), async (req, res) => {
-  const p = listQuery.safeParse(req.query)
+  // the one filter of the page also offers the stock state: "In stock" / "Out of stock" next to Active / Inactive
+  const p = listQuery.extend({ status: z.enum(['Active', 'Inactive', 'In stock', 'Out of stock', '']).default('') }).safeParse(req.query)
   if (!p.success) return fail(res, 400, 'BAD_REQUEST', 'Invalid page, size or filter')
-  const { page, pageSize, q, status } = p.data
-  const where = "($1 = '' or p.name ilike $2 or p.sku ilike $2 or p.code ilike $2 or p.category_text ilike $2) and ($3 = '' or p.status = lower($3)::record_status)"
-  const args = [q, likeOf(q), status]
+  const { page, pageSize, q } = p.data
+  const state = p.data.status === 'Active' || p.data.status === 'Inactive' ? p.data.status : ''
+  const stock = p.data.status === 'In stock' ? 'in' : p.data.status === 'Out of stock' ? 'out' : ''
+  const where = "($1 = '' or p.name ilike $2 or p.sku ilike $2 or p.code ilike $2 or p.category_text ilike $2 or p.color ilike $2) and ($3 = '' or p.status = lower($3)::record_status) and ($4 = '' or ($4 = 'in' and p.stock_qty > 0) or ($4 = 'out' and p.stock_qty <= 0))"
+  const args = [q, likeOf(q), state, stock]
   try {
     const total = (await query<{ n: number }>(`select count(*)::int as n from products p where ${where}`, args)).rows[0].n
     const pages = Math.max(1, Math.ceil(total / pageSize))
     const current = Math.min(page, pages)
-    const { rows } = await query(`select ${COLUMNS} from products p where ${where} order by p.created_at desc, p.code desc limit $4 offset $5`, [...args, pageSize, (current - 1) * pageSize])
+    const { rows } = await query(`select ${COLUMNS} from products p where ${where} order by p.created_at desc, p.code desc limit $5 offset $6`, [...args, pageSize, (current - 1) * pageSize])
     res.json({ items: rows, total, page: current, pageSize, pages })
   } catch (err) { dbError(res, err, 'products list') }
 })

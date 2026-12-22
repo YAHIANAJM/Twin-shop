@@ -71,14 +71,14 @@ export function Dashboard({ store, userName, go, create, open, actions }: { stor
   return <div className="grid gap-5">
     <PageHeader title="Business overview" description="Monitor sales, stock, and expenses in one place." actions={<><RangePicker state={state}/>{actions}</>}/>
 
-    <section className="relative isolate overflow-hidden rounded-xl bg-erp-primary px-5 py-5 text-white sm:px-6">
-      <svg aria-hidden="true" viewBox="0 0 540 180" className="pointer-events-none absolute inset-y-0 end-0 -z-10 hidden h-full w-auto text-[#B3B3B3] md:block">
+    <section className="relative isolate overflow-hidden rounded-xl bg-erp-action px-5 py-5 text-white sm:px-6">
+      <svg aria-hidden="true" viewBox="0 0 540 180" className="pointer-events-none absolute inset-y-0 end-0 -z-10 hidden h-full w-auto text-white md:block">
         <defs><pattern id="erp-weave" width="44" height="44" patternUnits="userSpaceOnUse"><path d="M0 11 11 0m0 44 33-33M0 33 33 0m0 44 11-11M0 11l33 33M11 0l33 33M0 33l11 11M33 0l11 11" fill="none" stroke="currentColor" strokeOpacity=".37"/><circle cx="22" cy="22" r="1.5" fill="currentColor" fillOpacity=".6"/></pattern></defs>
         <path d="M231 0h309v180H52Z" fill="url(#erp-weave)"/><path d="M312 0 132 180M435 0 255 180M538 14 372 180" fill="none" stroke="currentColor" strokeOpacity=".55"/><path d="m420 70 10 10-10 10-10-10Z" fill="#f0a44b"/><path d="m318 113 8 8-8 8-8-8Z" fill="#6caa94"/><path d="m497 124 6 6-6 6-6-6Z" fill="#D0D0D0"/>
       </svg>
-      <p className="flex items-center gap-2 text-sm font-medium text-[#E3E3E3]"><span className="size-2 rounded-full bg-erp-amber"/>{pretty(day())}</p>
+      <p className="flex items-center gap-2 text-sm font-medium text-white/90"><span className="size-2 rounded-full bg-erp-amber"/>{pretty(day())}</p>
       <h2 className="mt-1.5 text-[25px] leading-tight font-semibold tracking-[-0.035em] sm:text-[28px]">Welcome back, {userName.split(' ')[0]}.</h2>
-      <div className="mt-3 flex flex-wrap gap-2"><button type="button" className={`${primary} border border-[#858585] hover:bg-white/10`} onClick={() => create('payments')}><Icon name="wallet"/>Register Payment</button></div>
+      <div className="mt-3 flex flex-wrap gap-2"><button type="button" className="inline-flex min-h-10 items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-white px-3.5 text-sm font-medium text-[#2f6fde] shadow-sm transition-colors hover:bg-white/90 sm:min-h-9" onClick={() => create('payments')}><Icon name="wallet"/>Register Payment</button></div>
     </section>
 
     <div className="grid grid-cols-1 gap-3 min-[440px]:grid-cols-2 xl:grid-cols-4">

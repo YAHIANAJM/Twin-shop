@@ -108,7 +108,7 @@ export default function PeopleModal({ kind, row, close, saved, adjust = false, p
             <div className="grid gap-2.5">
               <label className="flex cursor-pointer items-center justify-between gap-3 text-sm font-medium">
                 <span>Accept colors</span>
-                <button type="button" role="switch" aria-checked={colors} aria-label="Accept colors" onClick={() => setColors((v) => !v)} className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${colors ? 'bg-erp-primary' : 'bg-erp-line'}`}><span className={`absolute top-0.5 size-5 rounded-full bg-white shadow transition-all ${colors ? 'start-[1.375rem]' : 'start-0.5'}`}/></button>
+                <button type="button" role="switch" aria-checked={colors} aria-label="Accept colors" onClick={() => setColors((v) => !v)} className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${colors ? 'bg-erp-action' : 'bg-[#d4d4d4]'}`}><span className={`absolute top-0.5 size-5 rounded-full bg-white shadow transition-all ${colors ? 'start-[1.375rem]' : 'start-0.5'}`}/></button>
               </label>
               {colors && <div className="grid gap-2">
                 <div className="flex flex-wrap gap-2">
@@ -120,7 +120,7 @@ export default function PeopleModal({ kind, row, close, saved, adjust = false, p
               </div>}
             </div>
             <div className="grid gap-3.5 sm:grid-cols-2">
-              {text('sku', 'SKU', true)}
+              {text('sku', 'REF', true)}
               {text('price', 'Unit price', true, 'number', { min: 0, step: '.01', defaultValue: String(row?.price ?? '') })}
               {text('stock', 'Quantity in stock', true, 'number', { min: 0, step: '1', defaultValue: String(row?.stock ?? 0) })}
               {statusField}

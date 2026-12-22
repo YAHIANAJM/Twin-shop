@@ -11,6 +11,8 @@
   --color-muted: #64635f;
   --color-erp-primary: #2B2B2B;
   --color-erp-primary-hover: #1A1A1A;
+  --color-erp-action: #5FAEF0; /* sky blue: every main call-to-action button */
+  --color-erp-action-hover: #479CE4;
   --color-erp-primary-soft: #E8E8E8;
   --color-erp-green: #246B59;
   --color-erp-amber: #F0A44B;
@@ -102,3 +104,8 @@ nav[aria-label='ERP modules']::-webkit-scrollbar-button, .overflow-x-auto::-webk
   option:checked { font-weight: 600; }
   option::checkmark { order: 1; margin-inline-start: auto; color: var(--color-erp-primary); }
 }
+
+/* Sign-in and invitation forms: soft grey fields without a border, like the reference design */
+.auth-form input:not([type='checkbox']):not([type='radio']) { background: #f5f5f5; border-color: transparent; min-height: 2.75rem; border-radius: 0.625rem; }
+.auth-form input:focus { background: #fff; border-color: var(--color-erp-action); }
+.auth-form button[type='submit'] { min-height: 2.75rem; border-radius: 0.625rem; }

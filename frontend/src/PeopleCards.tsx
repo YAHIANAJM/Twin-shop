@@ -21,6 +21,25 @@ const subtitle = (kind: PeopleKind, r: Entry) => kind === 'products'
   ? [r.position, r.department].filter(Boolean).join(' · ') + (r.cin ? `\nCIN ${r.cin}` : '')
   : [r.contact, r.phone].filter(Boolean).join(' · ')
 
+function ProductCard({ r, open }: { r: Entry; open: (id: string) => void }) {
+  const name = String(r.baseName || r.name || r.id)
+  const stock = Number(r.stock) || 0
+  const row = 'flex items-center justify-between gap-3 text-sm'
+  return <article aria-label={String(r.name ?? r.id)} className="grid gap-3.5 rounded-2xl border border-erp-line bg-white p-4 shadow-[0_1px_2px_#0000000a]">
+    <div className="relative grid aspect-[4/3] place-items-center overflow-hidden rounded-xl bg-[#f5f5f5]">
+      <img src={personPicture(r, 'products')} alt="" className="size-full object-cover"/>
+      <span className={`absolute top-2.5 end-2.5 inline-flex items-center gap-1.5 rounded-full bg-white/90 px-2 py-0.5 text-xs font-semibold ${stock > 0 ? 'text-[#0f6b3c]' : 'text-[#b3261e]'}`}><i className={`size-1.5 rounded-full ${stock > 0 ? 'bg-[#1fa463]' : 'bg-[#d93a3a]'}`}/>{stock > 0 ? 'In stock' : 'Out of stock'}</span>
+    </div>
+    <div className="min-w-0"><h2 className="truncate text-base font-semibold tracking-[-0.02em]">{name}</h2><p className="mt-0.5 truncate text-sm text-erp-muted">{String(r.sku ?? '')}</p></div>
+    <dl className="grid gap-2 border-t border-erp-line pt-3">
+      <div className={row}><dt className="text-erp-muted">Color</dt><dd className="inline-flex min-w-0 items-center gap-2 font-medium">{r.color ? <><i className="size-2.5 shrink-0 rounded-full border border-black/10" style={{ background: String(r.colorHex || '#9AA0A6') }}/><span className="truncate">{String(r.color)}</span></> : <span className="text-erp-muted">—</span>}</dd></div>
+      <div className={row}><dt className="text-erp-muted">Available stock</dt><dd className="font-medium">{stock} units</dd></div>
+      <div className={row}><dt className="text-erp-muted">Unit price</dt><dd className="font-medium">{cash(Number(r.price) || 0)}</dd></div>
+    </dl>
+    <button type="button" onClick={() => open(r.id)} className="inline-flex min-h-9 items-center justify-center rounded-lg border border-erp-line bg-white px-3 text-sm font-medium hover:bg-erp-bg">View details</button>
+  </article>
+}
+
 function Card({ kind, r, open }: { kind: PeopleKind; r: Entry; open: (id: string) => void }) {
   const name = String(r.name ?? r.id)
   const line = subtitle(kind, r)
@@ -60,11 +79,11 @@ export default function PeopleCards({ kind, name, rows, open, server, toolbar }:
   return <section aria-label={name} aria-busy={server?.loading} className={`grid gap-4 ${server?.loading ? 'opacity-70' : ''}`}>
     <div className="flex flex-wrap items-center gap-2">
       <label className="relative min-w-0 grow basis-48"><Icon name="search" className="absolute top-3 start-3 size-4 text-erp-muted"/><input aria-label={`Search ${name}`} placeholder={`Search ${name.toLowerCase()}…`} className={`${control} ps-9`} value={query} onChange={(e) => { setQuery(e.target.value); setPage(1); server?.onQuery(e.target.value) }}/></label>
-      {server && <select aria-label={`Filter ${name}`} className={`${control} !w-auto max-w-full`} defaultValue={server.filter} onChange={(e) => server.onFilter(e.target.value)}><option value="">All status</option>{server.choices.map((c) => <option key={c}>{c}</option>)}</select>}
+      {server && <select aria-label={`Filter ${name}`} className={`${control} !w-auto max-w-full`} defaultValue={server.filter} onChange={(e) => server.onFilter(e.target.value)}><option value="">{server.allLabel ?? 'All status'}</option>{server.choices.map((c) => <option key={c}>{c}</option>)}</select>}
       {toolbar}
     </div>
     {server?.skeleton ? <div aria-hidden="true" className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-x-5 gap-y-6">{Array.from({ length: 8 }, (_, i) => <div key={i} className="overflow-hidden rounded-2xl border border-erp-line bg-white p-1.5"><Bone className="h-[124px] w-full rounded-xl"/><div className="-mt-12 grid justify-items-center gap-2 px-3 pb-3"><Bone className="size-24 rounded-full border-4 border-white"/><Bone className="h-5 w-36"/><Bone className="h-4 w-28"/><Bone className="mt-3 h-14 w-full rounded-xl"/></div><Bone className="mt-1 h-10 w-full rounded-lg"/></div>)}</div>
-      : shown.length ? <div className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-x-5 gap-y-6">{shown.map((r) => <Card key={r.id} kind={kind} r={r} open={open}/>)}</div>
+      : shown.length ? <div className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-x-5 gap-y-6">{shown.map((r) => kind === 'products' ? <ProductCard key={r.id} r={r} open={open}/> : <Card key={r.id} kind={kind} r={r} open={open}/>)}</div>
       : <p className="rounded-2xl border border-erp-line px-4 py-10 text-center text-sm text-erp-muted">No matching {name.toLowerCase()}.</p>}
     <div className="border-t border-erp-line">{server?.skeleton ? <PagerSkeleton/> : <Pager total={total} page={active} size={pageSize} onPage={(n) => (server ? server.onPage(n) : setPage(n))} onSize={(n) => { if (server) server.onSize(n); else { setSize(n); setPage(1) } }}/>}</div>
   </section>

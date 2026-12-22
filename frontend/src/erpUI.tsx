@@ -6,6 +6,7 @@ const icons: Record<string, ReactNode> = {
   grid: <><rect x="3" y="3" width="7" height="7" rx="1.3"/><rect x="14" y="3" width="7" height="7" rx="1.3"/><rect x="3" y="14" width="7" height="7" rx="1.3"/><rect x="14" y="14" width="7" height="7" rx="1.3"/></>,
   users: <><circle cx="9" cy="7.5" r="3.1"/><path d="M2.5 20v-2a4 4 0 0 1 4-4h5a4 4 0 0 1 4 4v2m1-6a4 4 0 0 1 5 4v2M16 4.6a3.1 3.1 0 0 1 0 6"/></>,
   truck: <><path d="M2.5 5.5h12V17H8m6.5-8H18l3.5 4v4h-2m-5 0h1"/><circle cx="6" cy="17.5" r="2"/><circle cx="17.5" cy="17.5" r="2"/></>,
+  minus: <path d="M5 12h14"/>,
   box: <><path d="m12 2.5 9 5v9l-9 5-9-5v-9Zm-9 5 9 5 9-5m-9 5v9M7.5 5l9 5"/></>,
   doc: <><path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6"/></>,
   phone: <path d="M5 3.5h3.5l1.8 4.5-2.2 1.4a11 11 0 0 0 5.5 5.5l1.4-2.2 4.5 1.8V18a2.5 2.5 0 0 1-2.5 2.5A15.5 15.5 0 0 1 2.5 6 2.5 2.5 0 0 1 5 3.5Z"/>,
@@ -44,7 +45,7 @@ export function Icon({ name, className = 'size-[18px]' }: { name: string; classN
   return <svg aria-hidden="true" className={`shrink-0 ${mirror} ${className}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{icons[name] ?? icons.doc}</svg>
 }
 export const button = 'inline-flex min-h-10 items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-erp-line bg-white px-3.5 text-sm font-medium text-erp-text shadow-[0_1px_1px_rgba(0,0,0,.03)] transition-colors hover:bg-erp-bg sm:min-h-9'
-export const primary = 'inline-flex min-h-10 items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-erp-primary px-3.5 text-sm font-medium text-white shadow-sm transition-colors hover:bg-[#1A1A1A] sm:min-h-9'
+export const primary = 'inline-flex min-h-10 items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-erp-action px-3.5 text-sm font-medium text-white shadow-sm transition-colors hover:bg-erp-action-hover sm:min-h-9'
 export const control = 'min-h-10 w-full min-w-0 rounded-lg border border-erp-line bg-white px-3 py-1.5 text-sm text-erp-text transition-colors focus:border-erp-primary focus:outline-none sm:min-h-9'
 export const flat = 'grid size-11 shrink-0 place-items-center rounded-lg text-erp-muted hover:bg-erp-bg'
 export const card = 'rounded-2xl border border-erp-line bg-white'

@@ -4,7 +4,7 @@ import { exportRows, type ExportFormat } from './exporters'
 import type { Entry } from './erpData'
 
 /** The page title row (big title on the left, the same action buttons on the right) and the toolbar under it. */
-export const dark = 'inline-flex min-h-9 items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-[#2B2B2B] px-3.5 text-sm font-medium text-white shadow-sm hover:bg-black'
+export const dark = 'inline-flex min-h-9 items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-erp-action px-3.5 text-sm font-medium text-white shadow-sm transition-colors hover:bg-erp-action-hover'
 
 export function PageHeader({ title, description, actions }: { title: string; description?: string; actions?: ReactNode }) {
   return <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
