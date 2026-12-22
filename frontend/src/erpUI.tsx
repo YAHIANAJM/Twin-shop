@@ -45,7 +45,7 @@ export function Icon({ name, className = 'size-[18px]' }: { name: string; classN
   return <svg aria-hidden="true" className={`shrink-0 ${mirror} ${className}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{icons[name] ?? icons.doc}</svg>
 }
 export const button = 'inline-flex min-h-10 items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-erp-line bg-white px-3.5 text-sm font-medium text-erp-text shadow-[0_1px_1px_rgba(0,0,0,.03)] transition-colors hover:bg-erp-bg sm:min-h-9'
-export const primary = 'inline-flex min-h-10 items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-erp-action px-3.5 text-sm font-medium text-white shadow-sm transition-colors hover:bg-erp-action-hover sm:min-h-9'
+export const primary = 'inline-flex min-h-10 items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-erp-action px-3.5 text-sm font-semibold text-erp-on-action shadow-sm transition-colors hover:bg-erp-action-hover sm:min-h-9'
 export const control = 'min-h-10 w-full min-w-0 rounded-lg border border-erp-line bg-white px-3 py-1.5 text-sm text-erp-text transition-colors focus:border-erp-primary focus:outline-none sm:min-h-9'
 export const flat = 'grid size-11 shrink-0 place-items-center rounded-lg text-erp-muted hover:bg-erp-bg'
 export const card = 'rounded-2xl border border-erp-line bg-white'

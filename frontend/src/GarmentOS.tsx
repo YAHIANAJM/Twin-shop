@@ -36,7 +36,7 @@ const adminOnly = ['Users & Permissions', 'Settings']
 // Director / Admin sees everything. Assistants see everything except user management and settings (Director can change this in Users & Permissions).
 const defaultAccess: Record<string, string[]> = { [roles[0]]: everyPage.map(([p]) => p), [roles[1]]: everyPage.map(([p]) => p).filter((p) => !adminOnly.includes(p)) }
 type Detail = { key: Key; id: string }
-const navSelected = 'rounded-lg bg-erp-action font-medium text-white shadow-sm'
+const navSelected = 'rounded-lg bg-erp-action font-semibold text-erp-on-action shadow-sm'
 const selectedClass = 'rounded-lg bg-white font-medium text-erp-text shadow-[0_1px_2px_rgba(0,0,0,.07)] ring-1 ring-black/[.04]'
 const detailTab = 'min-h-11 rounded-md px-2.5 text-sm font-medium hover:bg-erp-bg'
 export default function GarmentOS() {
@@ -262,7 +262,7 @@ export default function GarmentOS() {
                 : <p className={`px-2 pt-3 pb-1 text-[15px] leading-5 font-bold tracking-[-0.01em] text-erp-primary ${narrow ? 'lg:sr-only' : ''}`}>{group.label}</p>}
               <div className={folded ? 'hidden' : ''}>
               {items.map(([name, icon]) => <button type="button" key={name} title={narrow ? name : undefined} aria-label={name} onClick={() => go(name)} aria-current={page === name ? 'page' : undefined} className={`flex min-h-10 w-full items-center gap-2.5 px-2.5 text-start text-sm transition-colors ${narrow ? 'lg:justify-center lg:px-0' : ''} ${page === name ? navSelected : 'rounded-lg text-erp-muted hover:bg-white/70 hover:text-erp-text'}`}>
-                <Icon name={icon} className={`size-[17px] ${page === name ? 'text-white' : ''}`}/><span className={narrow ? 'lg:hidden' : ''}>{name}</span>
+                <Icon name={icon} className={`size-[17px] ${page === name ? 'text-erp-on-action' : ''}`}/><span className={narrow ? 'lg:hidden' : ''}>{name}</span>
               </button>)}
               </div>
             </div>
