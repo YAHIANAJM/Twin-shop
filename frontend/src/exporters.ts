@@ -7,7 +7,7 @@ import type { Column } from './erpUI'
 export type ExportFormat = 'pdf' | 'excel' | 'word' | 'csv'
 
 const esc = (v: unknown) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-const cell = (r: Entry, c: Column) => c.type === 'cash' ? cash(Number(r[c.key]) || 0) : c.type === 'date' ? pretty(String(r[c.key] ?? '')) : String(r[c.key] ?? '—')
+const cell = (r: Entry, c: Column) => c.type === 'cash' ? cash(Number(r[c.key]) || 0) : c.type === 'date' ? pretty(String(r[c.key] ?? '')) : String(r[c.key] === '' ? 'None' : r[c.key] ?? 'None')
 
 function table(rows: Entry[], cols: Column[]) {
   return `<table border="1" cellspacing="0" cellpadding="6" style="border-collapse:collapse;border-color:#d9d8d4;font-size:12px">`

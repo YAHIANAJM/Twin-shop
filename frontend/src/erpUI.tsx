@@ -1,6 +1,7 @@
 import { personPicture } from './avatar'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { cash, pretty, type Entry } from './erpData'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { cash, none, pretty, type Entry } from './erpData'
 
 const icons: Record<string, ReactNode> = {
   grid: <><rect x="3" y="3" width="7" height="7" rx="1.3"/><rect x="14" y="3" width="7" height="7" rx="1.3"/><rect x="3" y="14" width="7" height="7" rx="1.3"/><rect x="14" y="14" width="7" height="7" rx="1.3"/></>,
@@ -11,6 +12,7 @@ const icons: Record<string, ReactNode> = {
   doc: <><path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6"/></>,
   phone: <path d="M5 3.5h3.5l1.8 4.5-2.2 1.4a11 11 0 0 0 5.5 5.5l1.4-2.2 4.5 1.8V18a2.5 2.5 0 0 1-2.5 2.5A15.5 15.5 0 0 1 2.5 6 2.5 2.5 0 0 1 5 3.5Z"/>,
   eye: <><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></>,
+  trash: <><path d="M4 7h16M10 11v6m4-6v6"/><path d="M6 7l1 12.5A1.5 1.5 0 0 0 8.5 21h7a1.5 1.5 0 0 0 1.5-1.5L18 7M9 7V4.5A1.5 1.5 0 0 1 10.5 3h3A1.5 1.5 0 0 1 15 4.5V7"/></>,
   edit: <><path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-3-3L5 17v3Z"/><path d="m14.5 7.5 3 3"/></>,
   refresh: <><path d="M20 11a8 8 0 0 0-14.3-4.5L4 8.5"/><path d="M4 4v4.5h4.5"/><path d="M4 13a8 8 0 0 0 14.3 4.5L20 15.5"/><path d="M20 20v-4.5h-4.5"/></>,
   upload: <><path d="M12 15V4"/><path d="m7.5 8.5 4.5-4.5 4.5 4.5"/><path d="M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15"/></>,
@@ -54,17 +56,23 @@ export function Badge({ value }: { value: string }) {
   return <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-1 text-xs font-semibold ${color}`}><span className="size-1.5 rounded-full bg-current"/>{value}</span>
 }
 
+/** Puts the page switcher of a list in the footer, beside the assistant orb (the slot is #footer-pager in the footer). Without a slot it stays where it is. */
+export function FooterPager({ children }: { children: ReactNode }) {
+  const [slot, setSlot] = useState<HTMLElement | null>(null)
+  useLayoutEffect(() => { setSlot(document.getElementById('footer-pager')) }, [])
+  return slot ? createPortal(children, slot) : null
+}
 /** The page switcher at the bottom right of every list: previous, 1 / 3, next. Every page holds 8 rows. The same one is used under the cards. */
 export function Pager({ total, page, size, onPage }: { total: number; page: number; size: number; onPage: (n: number) => void; onSize?: (n: number) => void }) {
   const pages = Math.max(1, Math.ceil(total / size))
   const active = Math.min(page, pages)
-  return <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 text-sm text-erp-muted"><span>{total} {total === 1 ? 'record' : 'records'}</span><div className="flex items-center gap-1"><button type="button" className={flat} aria-label="Previous page" disabled={active === 1} onClick={() => onPage(active - 1)}><Icon name="left"/></button><span className="whitespace-nowrap" dir="ltr">{active} / {pages}</span><button type="button" className={flat} aria-label="Next page" disabled={active === pages} onClick={() => onPage(active + 1)}><Icon name="right"/></button></div></div>
+  return <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-1 text-sm text-erp-muted"><span>{total} {total === 1 ? 'record' : 'records'}</span><div className="flex items-center gap-1"><button type="button" className={flat} aria-label="Previous page" disabled={active === 1} onClick={() => onPage(active - 1)}><Icon name="left"/></button><span className="whitespace-nowrap" dir="ltr">{active} / {pages}</span><button type="button" className={flat} aria-label="Next page" disabled={active === pages} onClick={() => onPage(active + 1)}><Icon name="right"/></button></div></div>
 }
 /** A list whose pages, search and filter are done by the server (Clients): the Table only shows what it is given. */
 export type ServerPaging = { query: string; filter: string; total: number; page: number; size: number; choices: string[]; allLabel?: string; loading?: boolean; skeleton?: boolean; onPage: (n: number) => void; onSize: (n: number) => void; onQuery: (q: string) => void; onFilter: (v: string) => void }
 
 /** The "..." button of a row: a small menu (view, edit, assign ...). It is placed with fixed coordinates so the scrolling table never clips it. */
-export function RowMenu({ items, label }: { items: { label: string; icon: string; run: () => void }[]; label: string }) {
+export function RowMenu({ items, label }: { items: { label: string; icon: string; run: () => void; danger?: boolean }[]; label: string }) {
   const [at, setAt] = useState<{ top: number; side: number } | null>(null)
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -79,22 +87,23 @@ export function RowMenu({ items, label }: { items: { label: string; icon: string
   return <div ref={box} className="inline-block">
     <button type="button" className={flat} aria-label={label} aria-haspopup="menu" aria-expanded={!!at} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setAt(at ? null : { top: r.bottom + 4, side: rtl ? r.left : window.innerWidth - r.right }) }}><Icon name="more"/></button>
     {at && <div role="menu" style={{ top: at.top, [rtl ? 'left' : 'right']: at.side }} className="fixed z-50 w-56 overflow-hidden rounded-xl border border-erp-line bg-white p-1 shadow-xl">
-      {items.map((i) => <button type="button" role="menuitem" key={i.label} className="flex min-h-10 w-full items-center gap-2.5 rounded-lg px-2.5 text-start text-sm hover:bg-erp-bg" onClick={() => { setAt(null); i.run() }}><Icon name={i.icon} className="size-4 text-erp-muted"/>{i.label}</button>)}
+      {items.map((i) => <button type="button" role="menuitem" key={i.label} className={`flex min-h-10 w-full items-center gap-2.5 rounded-lg px-2.5 text-start text-sm ${i.danger ? 'text-[#b3261e] hover:bg-[#fcebed]' : 'hover:bg-erp-bg'}`} onClick={() => { setAt(null); i.run() }}><Icon name={i.icon} className={`size-4 ${i.danger ? '' : 'text-erp-muted'}`}/>{i.label}</button>)}
     </div>}
   </div>
 }
 /** A grey pulsing block: stands where data will appear while it loads. */
 export const Bone = ({ className = '' }: { className?: string }) => <span aria-hidden="true" className={`block animate-pulse bg-[#E9E7E3] ${className.includes('rounded') ? '' : 'rounded-md'} ${className}`}/>
 export function PagerSkeleton() {
-  return <div className="flex items-center justify-between px-3.5 py-3"><Bone className="h-4 w-20"/><Bone className="h-7 w-28"/></div>
+  return <div className="flex items-center gap-5"><Bone className="h-4 w-20"/><Bone className="h-7 w-28"/></div>
 }
 export type Column = { key: string; label: string; type?: 'cash' | 'date' | 'badge' }
-export function Table({ name, rows, columns, action, compact = false, avatar, server, menu, toolbar }: { toolbar?: ReactNode; name: string; rows: Entry[]; columns: Column[]; compact?: boolean; avatar?: 'clients' | 'suppliers' | 'employees' | 'products'; server?: ServerPaging; menu?: (row: Entry) => { label: string; icon: string; run: () => void }[]; action?: (row: Entry) => void }) {
+export function Table({ name, rows, columns, action, compact = false, avatar, server, menu, toolbar, remove }: { remove?: (row: Entry) => void; toolbar?: ReactNode; name: string; rows: Entry[]; columns: Column[]; compact?: boolean; avatar?: 'clients' | 'suppliers' | 'employees' | 'products'; server?: ServerPaging; menu?: (row: Entry) => { label: string; icon: string; run: () => void; danger?: boolean }[]; action?: (row: Entry) => void }) {
   const [query, setQuery] = useState(server?.query ?? '')
   const [filter, setFilter] = useState(server?.filter ?? '')
   const [sort, setSort] = useState<{ key: string; reverse: boolean }>()
   const [page, setPage] = useState(1)
   const [size, setSize] = useState(8)
+  const acts = !!(action || remove)
   const filterKey = columns.find((c) => c.type === 'badge')?.key ?? columns[1]?.key
   const choices = server?.choices ?? [...new Set(rows.map((r) => String(r[filterKey] ?? '')).filter(Boolean))]
   const matches = server ? [...rows] : rows.filter((r) => (!filter || r[filterKey] === filter) && columns.some((c) => String(r[c.key] ?? '').toLowerCase().includes(query.trim().toLowerCase())))
@@ -111,21 +120,21 @@ export function Table({ name, rows, columns, action, compact = false, avatar, se
     </div>}
     <div className="relative overflow-x-auto" tabIndex={0} role="region" aria-label={`${name} table`}>
       <table className="w-full text-start text-sm">
-        <thead className="bg-erp-bg/60 text-erp-muted"><tr>{columns.map((c) => <th key={c.key} scope="col" aria-sort={sort?.key === c.key ? sort.reverse ? 'descending' : 'ascending' : undefined} className="whitespace-nowrap px-4 font-medium"><button type="button" className="flex min-h-11 items-center gap-1 text-start hover:text-erp-primary" onClick={() => { setSort({ key: c.key, reverse: sort?.key === c.key ? !sort.reverse : false }); setPage(1) }}>{c.label}{sort?.key === c.key && <Icon name="down" className={`size-3.5 ${sort.reverse ? '' : 'rotate-180'}`}/>}</button></th>)}{action && <th scope="col" className="px-3"><span className="sr-only">Actions</span></th>}</tr></thead>
-        <tbody>{server?.skeleton ? Array.from({ length: 8 }, (_, i) => <tr key={i} className="border-t border-erp-line" aria-hidden="true">{columns.map((c, j) => <td key={c.key} className="px-4 py-3.5">{avatar && c.key === 'name' ? <span className="flex items-center gap-2.5"><Bone className="size-8 shrink-0 rounded-full"/><Bone className="h-4 w-28"/></span> : <Bone className={`h-4 ${j === 0 ? 'w-16' : c.type === 'badge' ? 'w-16 rounded-full' : j % 3 === 0 ? 'w-24' : 'w-32'}`}/>}</td>)}{action && <td className="px-2"><Bone className="mx-auto size-6"/></td>}</tr>) : (compact || server ? matches : matches.slice((active - 1) * pageSize, active * pageSize)).map((r) => <tr key={r.id} className="border-t border-erp-line hover:bg-erp-bg/50">
+        <thead className="bg-erp-bg/60 text-erp-muted"><tr>{columns.map((c) => <th key={c.key} scope="col" aria-sort={sort?.key === c.key ? sort.reverse ? 'descending' : 'ascending' : undefined} className="whitespace-nowrap px-4 font-medium"><button type="button" className="flex min-h-11 items-center gap-1 text-start hover:text-erp-primary" onClick={() => { setSort({ key: c.key, reverse: sort?.key === c.key ? !sort.reverse : false }); setPage(1) }}>{c.label}{sort?.key === c.key && <Icon name="down" className={`size-3.5 ${sort.reverse ? '' : 'rotate-180'}`}/>}</button></th>)}{acts && <th scope="col" className="px-3"><span className="sr-only">Actions</span></th>}</tr></thead>
+        <tbody>{server?.skeleton ? Array.from({ length: 8 }, (_, i) => <tr key={i} className="border-t border-erp-line" aria-hidden="true">{columns.map((c, j) => <td key={c.key} className="px-4 py-3.5">{avatar && c.key === 'name' ? <span className="flex items-center gap-2.5"><Bone className="size-8 shrink-0 rounded-full"/><Bone className="h-4 w-28"/></span> : <Bone className={`h-4 ${j === 0 ? 'w-16' : c.type === 'badge' ? 'w-16 rounded-full' : j % 3 === 0 ? 'w-24' : 'w-32'}`}/>}</td>)}{acts && <td className="px-2"><Bone className="mx-auto size-6"/></td>}</tr>) : (compact || server ? matches : matches.slice((active - 1) * pageSize, active * pageSize)).map((r) => <tr key={r.id} className="border-t border-erp-line hover:bg-erp-bg/50">
           {columns.map((c, i) => <td key={c.key} className={`px-4 py-2.5 ${c.type || i === 0 ? 'whitespace-nowrap' : ''} ${i === 0 ? 'font-semibold text-erp-primary' : ''}`}>
-            {avatar && c.key === 'name' ? <span className="flex items-center gap-2.5"><img src={personPicture(r, avatar)} alt="" className="size-8 shrink-0 rounded-full object-cover"/>{r[c.key] ?? '—'}</span> : c.type === 'badge' ? <Badge value={String(r[c.key] ?? '—')}/> : c.type === 'cash' ? cash(Number(r[c.key]) || 0) : c.type === 'date' ? pretty(String(r[c.key] ?? '')) : r[c.key] ?? '—'}
+            {avatar && c.key === 'name' ? <span className="flex items-center gap-2.5"><img src={personPicture(r, avatar)} alt="" className="size-8 shrink-0 rounded-full object-cover"/>{none(r[c.key])}</span> : c.type === 'badge' ? <Badge value={String(none(r[c.key]))}/> : c.type === 'cash' ? cash(Number(r[c.key]) || 0) : c.type === 'date' ? pretty(String(r[c.key] ?? '')) : none(r[c.key])}
           </td>)}
-          {action && <td className="px-2">{menu && !compact ? <RowMenu items={menu(r)} label={`Actions for ${r.id}`}/> : <button type="button" className={flat} aria-label={`Open ${r.id}`} onClick={() => action(r)}><Icon name={compact ? 'right' : 'more'}/></button>}</td>}
+          {acts && <td className="whitespace-nowrap px-2">{remove && <button type="button" className={`${flat} hover:!text-[#b3261e]`} aria-label={`Delete ${r.id}`} title="Delete" onClick={() => remove(r)}><Icon name="trash"/></button>}{action && (menu && !compact ? <RowMenu items={menu(r)} label={`Actions for ${r.id}`}/> : <button type="button" className={flat} aria-label={`Open ${r.id}`} onClick={() => action(r)}><Icon name={compact ? 'right' : 'more'}/></button>)}</td>}
         </tr>)}
-        {!matches.length && !server?.skeleton && <tr><td colSpan={columns.length + (action ? 1 : 0)} className="px-4 py-10 text-center text-erp-muted">No matching {name.toLowerCase()}.</td></tr>}</tbody>
+        {!matches.length && !server?.skeleton && <tr><td colSpan={columns.length + (acts ? 1 : 0)} className="px-4 py-10 text-center text-erp-muted">No matching {name.toLowerCase()}.</td></tr>}</tbody>
       </table>
     </div>
-    {!compact && <div className="border-t border-erp-line">{server?.skeleton ? <PagerSkeleton/> : <Pager total={count} page={active} size={pageSize} onPage={(n) => (server ? server.onPage(n) : setPage(n))} onSize={(n) => { if (server) server.onSize(n); else { setSize(n); setPage(1) } }}/>}</div>}
+    {!compact && <FooterPager>{server?.skeleton ? <PagerSkeleton/> : <Pager total={count} page={active} size={pageSize} onPage={(n) => (server ? server.onPage(n) : setPage(n))} onSize={(n) => { if (server) server.onSize(n); else { setSize(n); setPage(1) } }}/>}</FooterPager>}
   </section>
 }
 
-export function Modal({ title, close, children, print = false, wide = false, aside }: { title: string; close: () => void; children: ReactNode; print?: boolean; wide?: boolean; aside?: ReactNode }) {
+export function Modal({ title, close, children, print = false, wide = false, aside, extra }: { title: string; close: () => void; children: ReactNode; print?: boolean; wide?: boolean; aside?: ReactNode; extra?: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => { ref.current?.showModal() }, [])
   // with an aside: two separate boxes on the blurred page: the form in a white modal and, free-standing beside it, the live preview on a dark box
@@ -138,7 +147,7 @@ export function Modal({ title, close, children, print = false, wide = false, asi
     </div>
   </dialog>
   return <dialog ref={ref} onCancel={close} aria-labelledby="erp-modal-title" className={`m-auto max-h-[90dvh] ${wide ? 'w-[min(96vw,84rem)]' : 'w-[min(94vw,54rem)]'} overflow-y-auto rounded-xl border border-erp-line bg-white p-5 text-erp-text shadow-xl backdrop:bg-[#141414]/30 sm:p-6 ${print ? 'erp-print' : ''}`}>
-    <div className={`mb-8 flex items-center justify-between gap-2 border-b border-erp-line pb-4 ${wide ? 'print:hidden' : ''}`}><h2 id="erp-modal-title" className="text-xl font-semibold tracking-tight">{title}</h2><button type="button" onClick={close} className={`${flat} print:hidden`} aria-label="Close dialog"><Icon name="close"/></button></div>{children}
+    <div className={`mb-8 flex items-center justify-between gap-2 border-b border-erp-line pb-4 ${wide ? 'print:hidden' : ''}`}><h2 id="erp-modal-title" className="text-xl font-semibold tracking-tight">{title}</h2><span className="ms-auto flex items-center gap-2">{extra}<button type="button" onClick={close} className={`${flat} print:hidden`} aria-label="Close dialog"><Icon name="close"/></button></span></div>{children}
   </dialog>
 }
 /** A record's details: a panel that slides in from the side (the page behind stays visible, softly blurred). */

@@ -41,6 +41,7 @@ export default function PeopleModal({ kind, row, close, saved, adjust = false, p
   const pick = useRef<HTMLInputElement>(null)
   // products can come in colours: the toggle is off by default; with a colour chosen the product is saved as its own row
   const [colors, setColors] = useState(Boolean(row?.color))
+  const [overtime, setOvertime] = useState(Boolean(row?.hasOvertime)) // employee: works overtime shifts
   const [color, setColor] = useState<{ name: string; hex: string } | null>(row?.color ? { name: String(row.color), hex: String(row.colorHex || '#9AA0A6') } : null)
   const draw = kind === 'suppliers' ? () => supplierAvatar : kind === 'products' ? shapesFor : kind === 'clients' ? () => clientAvatar : avatarFor
 
@@ -65,9 +66,9 @@ export default function PeopleModal({ kind, row, close, saved, adjust = false, p
     }
     if (kind === 'products' && colors && !color) return setError('Choose a colour, or switch colours off.')
     const input: Record<string, unknown> = kind === 'products'
-      ? { color: colors ? color?.name : null, colorHex: colors ? color?.hex : null, name: v('name'), sku: v('sku'), price: Number(v('price')), unit: 'Piece', status: v('status'), stock: Number(v('stock')), description: v('description') }
+      ? { color: colors ? color?.name : null, colorHex: colors ? color?.hex : null, name: v('name'), sku: v('sku'), price: Number(v('price')), unit: 'Piece', status: v('status'), stock: Number(v('stock')), minimum: Number(v('minimum') || 0), description: v('description') }
       : kind === 'employees'
-      ? { name: v('name'), cin: v('cin'), phone: v('phone'), position: v('position'), department: v('department'), date: v('date'), rate: Number(v('rate')), status: v('status') }
+      ? { name: v('name'), cin: v('cin'), phone: v('phone'), position: v('position'), date: v('date'), rate: Number(v('rate')), status: v('status'), hasOvertime: overtime, overtimeHours: overtime ? Number(v('overtimeHours') || 0) : 0, overtimeRate: overtime ? Number(v('overtimeRate') || 0) : 0 }
       : { name: v('name'), contact: v('contact'), phone: v('phone'), address: v('address'), status: v('status') }
     input.avatarSeed = seed
     input.avatarImage = image
@@ -123,6 +124,7 @@ export default function PeopleModal({ kind, row, close, saved, adjust = false, p
               {text('sku', 'REF', true)}
               {text('price', 'Unit price', true, 'number', { min: 0, step: '.01', defaultValue: String(row?.price ?? '') })}
               {text('stock', 'Quantity in stock', true, 'number', { min: 0, step: '1', defaultValue: String(row?.stock ?? 0) })}
+              {text('minimum', 'Minimum stock (alert)', false, 'number', { min: 0, step: '1', defaultValue: String(row?.minimum ?? 0) })}
               {statusField}
             </div>
             {text('description', 'Description', false)}
@@ -132,9 +134,18 @@ export default function PeopleModal({ kind, row, close, saved, adjust = false, p
               {text('cin', 'CIN (national ID card)', true)}
               {text('phone', 'Phone', true, 'tel')}
               {text('position', 'Position', true)}
-              {text('department', 'Department', true)}
               {text('date', 'Employment date', true, 'date', { defaultValue: String(row?.date || day()) })}
               {text('rate', 'Salary per day (DH)', true, 'number', { min: 0, step: '.01', defaultValue: String(row?.rate ?? '') })}
+            </div>
+            <div className="grid gap-2.5">
+              <label className="flex cursor-pointer items-center justify-between gap-3 text-sm font-medium">
+                <span>Works overtime shifts</span>
+                <button type="button" role="switch" aria-checked={overtime} aria-label="Works overtime shifts" onClick={() => setOvertime((v) => !v)} className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${overtime ? 'bg-erp-action' : 'bg-[#d4d4d4]'}`}><span className={`absolute top-0.5 size-5 rounded-full bg-white shadow transition-all ${overtime ? 'start-[1.375rem]' : 'start-0.5'}`}/></button>
+              </label>
+              {overtime && <div className="grid gap-3.5 sm:grid-cols-2">
+                {text('overtimeHours', 'Overtime hours per shift', true, 'number', { min: 0.25, max: 24, step: '.25', defaultValue: String(row?.overtimeHours || '') })}
+                {text('overtimeRate', 'Cost per overtime hour (DH)', true, 'number', { min: 0, step: '.01', defaultValue: String(row?.overtimeRate || '') })}
+              </div>}
             </div>
             {statusField}
           </> : <>

@@ -3,8 +3,8 @@ import { ApiError } from './auth/AuthContext'
 import { toast } from './erpToast'
 import { cash, day, pretty, round, type Entry } from './erpData'
 import { UploadTile } from './erpEditor'
-import { Field, Icon, Modal, button, control, primary } from './erpUI'
-import { createPurchase, listPurchases, lookupMaterials, openQuote, readAsDataUrl, type Purchase } from './materialsApi'
+import { Badge, Field, Icon, Modal, button, control, primary } from './erpUI'
+import { createPurchase, deletePurchase, listPurchases, lookupMaterials, openQuote, payPurchase, readAsDataUrl, type Purchase } from './materialsApi'
 
 const MAX_FILE = 3 * 1024 * 1024
 /** How a material is counted: the price is always for ONE of these (5 per kg x 200 kg = 1,000). */
@@ -30,6 +30,8 @@ export function PurchaseModal({ suppliers, close, saved }: { suppliers: Entry[];
   const [price, setPrice] = useState('')
   const [date, setDate] = useState(day())
   const [notes, setNotes] = useState('')
+  const [pay, setPay] = useState<'none' | 'part' | 'full'>('none') // has the supplier been paid for this purchase?
+  const [paidNow, setPaidNow] = useState('')
   const [file, setFile] = useState<File>()
   const [preview, setPreview] = useState('')
   const setError = (message: string) => { if (message) toast(message, true) } // errors show as a toast, never inside the form
@@ -47,16 +49,18 @@ export function PurchaseModal({ suppliers, close, saved }: { suppliers: Entry[];
   const mine = known.filter((m) => !preset.has(m.name.toLowerCase()))
   const pick = (value: string) => { setChoice(value); const unitOf = PRESETS.flatMap((g) => g.items).find(([n]) => n === value)?.[1]; if (unitOf) setUnit(unitOf) }
   const total = round((Number(qty) || 0) * (Number(price) || 0))
+  const paid = pay === 'full' ? total : pay === 'part' ? round(Number(paidNow) || 0) : 0
 
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (busy) return
     if (!name) return setError('Choose the material, or add a new one.')
+    if (pay === 'part' && (paid <= 0 || paid >= total)) return setError(paid >= total && total > 0 ? 'Choose "Paid in full" when the whole amount was paid.' : 'Enter the amount already paid.')
     if (file && file.size > MAX_FILE) return setError('Choose a file smaller than 3 MB.')
     if (file && !/^(application\/pdf|image\/(png|jpeg|webp))$/.test(file.type)) return setError('The quote must be a PDF, PNG, JPG or WebP file.')
     setBusy(true); setError('')
     try {
-      const p = await createPurchase({ material: name, unit: shownUnit, supplier: supplier || undefined, qty: Number(qty), unitPrice: Number(price), date, notes: notes.trim(), ...(file ? { quoteName: file.name, quoteData: await readAsDataUrl(file) } : {}) })
+      const p = await createPurchase({ material: name, unit: shownUnit, supplier: supplier || undefined, qty: Number(qty), unitPrice: Number(price), date, notes: notes.trim(), paid, ...(file ? { quoteName: file.name, quoteData: await readAsDataUrl(file) } : {}) })
       saved(p.id, name)
     } catch (e) { setError(e instanceof ApiError ? e.message : e instanceof Error ? e.message : 'Could not save. Check your connection and try again.'); setBusy(false) }
   }
@@ -85,23 +89,50 @@ export function PurchaseModal({ suppliers, close, saved }: { suppliers: Entry[];
         <Field label="Date" required><input className={control} type="date" required value={date} onChange={(e) => setDate(e.target.value)}/></Field>
       </div>
       <p className="rounded-lg bg-erp-bg p-3 text-sm">Total of this purchase: <strong>{cash(total)}</strong>{total > 0 && <span className="ms-2 text-erp-muted">{Number(qty)} {shownUnit} × {cash(Number(price))}</span>}</p>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Payment to the supplier"><select className={control} value={pay} onChange={(e) => setPay(e.target.value as 'none' | 'part' | 'full')}><option value="none">Not paid yet</option><option value="part">Partially paid</option><option value="full">Paid in full</option></select></Field>
+        {pay === 'part' ? <Field label="Amount already paid" required><input className={control} type="number" required min="0.01" step="any" value={paidNow} onChange={(e) => setPaidNow(e.target.value)}/></Field> : <p className="self-end pb-2 text-sm text-erp-muted">{pay === 'full' ? 'Nothing left to pay.' : total > 0 ? `${cash(total)} left to pay.` : ''}</p>}
+      </div>
+      {pay === 'part' && total > 0 && <p className="-mt-1.5 text-sm text-erp-muted">Left to pay: <strong className="text-erp-text">{cash(Math.max(0, round(total - paid)))}</strong></p>}
       <Field label="Notes"><textarea className={control} rows={2} maxLength={300} value={notes} onChange={(e) => setNotes(e.target.value)}/></Field>
       <div className="flex flex-wrap justify-end gap-2"><button type="button" onClick={close} className={button}>Cancel</button><button type="submit" disabled={busy} className={primary}><Icon name="check"/>{busy ? 'Saving…' : 'Save purchase'}</button></div>
     </form>
   </Modal>
 }
 
+/** Status of what was paid for a purchase, with a "Register payment" button while something is left to pay. */
+export function PurchasePayment({ id, total, paid, status, changed, compact = false }: { id: string; total: number; paid: number; status: string; changed: (paid: number) => void; compact?: boolean }) {
+  const left = round(total - paid)
+  const [open, setOpen] = useState(false)
+  const [amount, setAmount] = useState('')
+  const [busy, setBusy] = useState(false)
+  const save = async (event: FormEvent) => {
+    event.preventDefault(); event.stopPropagation()
+    const n = round(Number(amount))
+    if (!(n > 0) || n > left) return toast(n > left ? `Only ${cash(left)} is left to pay.` : 'Enter the amount paid.', true)
+    setBusy(true)
+    try { const r = await payPurchase(id, n); toast(`Payment registered · ${id} · ${cash(n)}`); setOpen(false); setAmount(''); changed(r.paid) } catch (e) { toast(e instanceof Error ? e.message : 'Could not save the payment.', true) } finally { setBusy(false) }
+  }
+  return <span className={`inline-flex flex-wrap items-center gap-2 ${compact ? 'justify-end' : ''}`}>
+    <Badge value={status}/>
+    {status !== 'Paid' && <span className="text-xs text-erp-muted">{cash(paid)} paid · {cash(left)} left</span>}
+    {status !== 'Paid' && !open && <button type="button" className={button} onClick={(e) => { e.stopPropagation(); setAmount(String(left)); setOpen(true) }}>Register payment</button>}
+    {open && <span className="inline-flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}><input className={`${control} !w-28`} type="number" min="0.01" max={left} step="any" autoFocus aria-label="Amount paid" value={amount} onChange={(e) => setAmount(e.target.value)}/><button type="button" disabled={busy} className={primary} onClick={save}>Save</button><button type="button" className={button} onClick={() => setOpen(false)}>Cancel</button></span>}
+  </span>
+}
+
 /** Every purchase of one material, with the supplier's quote when there is one. */
-export function PurchasesModal({ code, name, close }: { code: string; name: string; close: () => void }) {
+export function PurchasesModal({ code, name, close, changed }: { code: string; name: string; close: () => void; changed?: () => void }) {
   const [rows, setRows] = useState<Purchase[] | null>(null)
+  const [asking, setAsking] = useState('') // the purchase waiting for "Delete? Yes / No"
   const [failed, setFailed] = useState(false)
   const setError = (message: string) => { if (message) toast(message, true) } // errors show as a toast, never inside the form
   useEffect(() => { listPurchases(code).then(setRows).catch((e: Error) => { setFailed(true); setError(e.message) }) }, [code])
   return <Modal title={`Purchases · ${name}`} close={close}>
     {!rows && !failed && <p className="text-sm text-erp-muted">Loading…</p>}
     {rows && !rows.length && <p className="rounded-xl border border-dashed border-erp-line px-3 py-6 text-center text-sm text-erp-muted">No purchase yet.</p>}
-    {rows && rows.length > 0 && <div className="overflow-auto rounded-xl border border-erp-line"><table className="w-full min-w-[34rem] text-start text-sm"><thead className="bg-erp-bg text-erp-muted"><tr>{['Date', 'Supplier', 'Quantity', 'Price for one unit', 'Total', ''].map((h) => <th key={h} className="px-3 py-2 text-start font-medium">{h}</th>)}</tr></thead>
-      <tbody>{rows.map((p) => <tr key={p.id} className="border-t border-erp-line"><td className="px-3 py-2">{pretty(p.date)}</td><td className="px-3 py-2">{p.supplier || '—'}</td><td className="px-3 py-2">{p.qty} {p.unit}</td><td className="px-3 py-2">{cash(p.unitPrice)}</td><td className="px-3 py-2 font-medium">{cash(p.total)}</td>
-        <td className="px-3 py-2 text-end">{p.hasQuote ? <button type="button" className={button} onClick={() => { openQuote(p.id).catch((e: Error) => setError(e.message)) }}><Icon name="doc" className="size-4"/>Open quote</button> : <span className="text-erp-muted">—</span>}</td></tr>)}</tbody></table></div>}
+    {rows && rows.length > 0 && <div className="overflow-auto rounded-xl border border-erp-line"><table className="w-full min-w-[44rem] text-start text-sm"><thead className="bg-erp-bg text-erp-muted"><tr>{['Date', 'Supplier', 'Quantity', 'Price for one unit', 'Total', 'Payment', ''].map((h) => <th key={h} className="px-3 py-2 text-start font-medium">{h}</th>)}</tr></thead>
+      <tbody>{rows.map((p) => <tr key={p.id} className="border-t border-erp-line"><td className="px-3 py-2">{pretty(p.date)}</td><td className="px-3 py-2">{p.supplier || 'None'}</td><td className="px-3 py-2">{p.qty} {p.unit}</td><td className="px-3 py-2">{cash(p.unitPrice)}</td><td className="px-3 py-2 font-medium">{cash(p.total)}</td><td className="px-3 py-2"><PurchasePayment id={p.id} total={p.total} paid={p.paid} status={p.status} changed={(paid) => { setRows((r) => r?.map((x) => x.id === p.id ? { ...x, paid, status: round(x.total - paid) <= 0 ? 'Paid' : 'Partially Paid' } : x) ?? r); changed?.() }}/></td>
+        <td className="whitespace-nowrap px-3 py-2 text-end">{asking === p.id ? <span className="me-2 inline-flex items-center gap-1 text-sm">Delete?<button type="button" className={button} onClick={() => { setAsking(''); deletePurchase(p.id).then(() => { setRows((r) => r?.filter((x) => x.id !== p.id) ?? r); toast(`Purchase deleted · ${p.id}`); changed?.() }).catch((e: Error) => setError(e.message)) }}>Yes</button><button type="button" className={button} onClick={() => setAsking('')}>No</button></span> : <button type="button" className="me-2 inline-grid size-9 place-items-center rounded-lg text-erp-muted hover:bg-[#fcebed] hover:text-[#b3261e]" aria-label={`Delete ${p.id}`} title="Delete" onClick={() => setAsking(p.id)}><Icon name="trash" className="size-4"/></button>}{p.hasQuote ? <button type="button" className={button} onClick={() => { openQuote(p.id).catch((e: Error) => setError(e.message)) }}><Icon name="doc" className="size-4"/>Open quote</button> : <span className="text-erp-muted">None</span>}</td></tr>)}</tbody></table></div>}
   </Modal>
 }

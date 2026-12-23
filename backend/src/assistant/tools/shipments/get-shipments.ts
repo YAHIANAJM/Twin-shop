@@ -21,7 +21,7 @@ export const getShipments: Tool<{ date?: string; status?: string; client?: strin
     const all = str(args.date).toLowerCase() === 'all'
     const date = all ? null : parseDate(args.date)
     const params: unknown[] = []
-    const where: string[] = []
+    const where: string[] = ['not d.deleted']
     if (date) { params.push(date); where.push(`d.delivery_date = $${params.length}`) }
     if (args.status) { params.push(str(args.status)); where.push(`d.status = $${params.length}`) }
     if (args.client) { params.push(`%${str(args.client)}%`); where.push(`c.company_name ilike $${params.length}`) }

@@ -2,7 +2,7 @@ import { Router } from 'express'
 import { z } from 'zod'
 import { authenticateToken } from '../auth/middleware'
 import { pool, query } from '../db/pool'
-import { avatarImage, dbError, fail, likeOf, listQuery, needs, readLimit, text, writeLimit } from './parties'
+import { avatarImage, dbError, fail, likeOf, listQuery, needs, readLimit, softDelete, text, writeLimit } from './parties'
 
 // Products: the real table. Same rules as the other people pages (page permission, rate limit, server-side pages, version check), plus
 // ONE unit price, a free-text category, and the suppliers a product is assigned to (none, one or many).
@@ -11,7 +11,7 @@ productsRouter.use(authenticateToken)
 const read = readLimit()
 const write = writeLimit()
 
-const SUPPLIERS = (agg: string) => `(select ${agg} from product_suppliers ps join suppliers s on s.id = ps.supplier_id where ps.product_id = p.id)`
+const SUPPLIERS = (agg: string) => `(select ${agg} from product_suppliers ps join suppliers s on s.id = ps.supplier_id where ps.product_id = p.id and not s.deleted)`
 const COLUMNS = `p.code as id, p.sku, p.name, coalesce(p.category_text, '') as category, p.unit, initcap(p.status::text) as status,
   p.selling_price::float8 as price, p.selling_price::float8 as cost, p.min_stock::float8 as minimum, p.stock_qty::float8 as stock, p.reserved::float8 as reserved, coalesce(p.description, '') as description,
   coalesce(p.base_name, p.name) as "baseName", p.color, p.color_hex as "colorHex",
@@ -38,7 +38,7 @@ const body = z.object({
   color: text(40).nullable().optional(),
   colorHex: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional(),
 })
-const colored = (name: string, color?: string | null) => (color ? `${name} · ${color}` : name)
+const colored = (name: string, color?: string | null) => (color && !color.startsWith('#') ? `${name} · ${color}` : name)
 const BAD = 'Name, REF and unit price are required'
 const isDuplicate = (err: unknown) => (err as { code?: string }).code === '23505'
 const SKU_TAKEN = 'That REF is already in use.'
@@ -51,7 +51,7 @@ productsRouter.get('/', read, needs(['Products']), async (req, res) => {
   const { page, pageSize, q } = p.data
   const state = p.data.status === 'Active' || p.data.status === 'Inactive' ? p.data.status : ''
   const stock = p.data.status === 'In stock' ? 'in' : p.data.status === 'Out of stock' ? 'out' : ''
-  const where = "($1 = '' or p.name ilike $2 or p.sku ilike $2 or p.code ilike $2 or p.category_text ilike $2 or p.color ilike $2) and ($3 = '' or p.status = lower($3)::record_status) and ($4 = '' or ($4 = 'in' and p.stock_qty > 0) or ($4 = 'out' and p.stock_qty <= 0))"
+  const where = "not p.deleted and ($1 = '' or p.name ilike $2 or p.sku ilike $2 or p.code ilike $2 or p.category_text ilike $2 or p.color ilike $2) and ($3 = '' or p.status = lower($3)::record_status) and ($4 = '' or ($4 = 'in' and p.stock_qty > 0) or ($4 = 'out' and p.stock_qty <= 0))"
   const args = [q, likeOf(q), state, stock]
   try {
     const total = (await query<{ n: number }>(`select count(*)::int as n from products p where ${where}`, args)).rows[0].n
@@ -65,12 +65,12 @@ productsRouter.get('/', read, needs(['Products']), async (req, res) => {
 // GET /api/products/lookup -> every product without its photo, for the drop-downs, stock and delivery pages
 productsRouter.get('/lookup', read, needs(['Products', 'Deliveries', 'Invoices', 'Stock Overview', 'Stock Movements', 'Dashboard', 'Financial Reports']), async (_req, res) => {
   try {
-    const { rows } = await query(`select ${LIGHT} from products p order by p.name limit 2000`)
+    const { rows } = await query(`select ${LIGHT} from products p where not p.deleted order by p.name limit 2000`)
     res.json({ items: rows })
   } catch (err) { dbError(res, err, 'products lookup') }
 })
 
-const one = async (code: string) => (await query(`select ${COLUMNS} from products p where p.code = $1`, [code])).rows[0]
+const one = async (code: string) => (await query(`select ${COLUMNS} from products p where p.code = $1 and not p.deleted`, [code])).rows[0]
 
 // POST /api/products   (+ optional `supplier`: the code of one supplier to assign at once; none is fine)
 productsRouter.post('/', write, needs(['Products']), async (req, res) => {
@@ -85,7 +85,7 @@ productsRouter.post('/', write, needs(['Products']), async (req, res) => {
        values ($1,$2,$3,$4,$5,lower($6)::record_status,$7,$8,nullif($9,''),$10,$11,'accepted',now(),$12,$13,$14,$15,$16) returning id, code`,
       [d.sku, colored(d.name, d.color), d.category ?? null, d.unit, d.price, d.status, d.minimum ?? 0, d.reserved ?? 0, d.description, d.avatarSeed ?? null, d.avatarImage ?? null, req.user!.sub, d.stock ?? 0, d.name, d.color ?? null, d.color ? d.colorHex ?? null : null])
     if (d.stock) await client.query("insert into stock_movements (product_id, qty, type, reference, created_by) values ($1,$2,'Adjustment in','Opening stock',$3)", [ins.rows[0].id, d.stock, req.user!.sub])
-    if (d.supplier) await client.query('insert into product_suppliers (product_id, supplier_id) select $1, id from suppliers where code = $2', [ins.rows[0].id, d.supplier])
+    if (d.supplier) await client.query('insert into product_suppliers (product_id, supplier_id) select $1, id from suppliers where code = $2 and not deleted', [ins.rows[0].id, d.supplier])
     await client.query('commit')
     console.log(`[products] ${req.user!.code} created ${ins.rows[0].code}`)
     res.status(201).json({ row: await one(ins.rows[0].code) })
@@ -111,7 +111,7 @@ productsRouter.patch('/:code', write, needs(['Products']), async (req, res) => {
               avatar_seed = coalesce($10, avatar_seed), base_name=$15, color=$16, color_hex=$17,
               avatar_image = case when $12::boolean then $11 else avatar_image end,
               version = version + 1, updated_at = now()
-        where code = $13 and version = $14 returning id, stock_qty::float8 as before`,
+        where code = $13 and version = $14 and not deleted returning id, stock_qty::float8 as before`,
       [d.sku, colored(d.name, d.color), d.category ?? null, d.unit, d.price, d.status, d.minimum ?? null, d.reserved ?? null, d.description, d.avatarSeed ?? null, d.avatarImage ?? null, d.avatarImage !== undefined, code, d.version, d.name, d.color ?? null, d.color ? d.colorHex ?? null : null])
     if (upd.rows[0]) {
       // the stock typed in the form is the new quantity: the difference is written as one movement so the history stays true
@@ -125,7 +125,7 @@ productsRouter.patch('/:code', write, needs(['Products']), async (req, res) => {
       return res.json({ row: await one(code) })
     }
     await client.query('rollback')
-    const exists = (await query('select 1 from products where code = $1', [code])).rows.length > 0
+    const exists = (await query('select 1 from products where code = $1 and not deleted', [code])).rows.length > 0
     return exists ? fail(res, 409, 'VERSION_CONFLICT', 'This record was changed by someone else. Reload and try again.') : fail(res, 404, 'NOT_FOUND', 'Not found')
   } catch (err) {
     await client.query('rollback').catch(() => undefined)
@@ -142,10 +142,10 @@ productsRouter.put('/:code/suppliers', write, needs(['Products']), async (req, r
   const client = await pool.connect()
   try {
     await client.query('begin')
-    const found = await client.query('select id from products where code = $1 for update', [code])
+    const found = await client.query('select id from products where code = $1 and not deleted for update', [code])
     if (!found.rows[0]) { await client.query('rollback'); return fail(res, 404, 'NOT_FOUND', 'Not found') }
     await client.query('delete from product_suppliers where product_id = $1', [found.rows[0].id])
-    if (b.data.suppliers.length) await client.query('insert into product_suppliers (product_id, supplier_id) select $1, id from suppliers where code = any($2::text[])', [found.rows[0].id, b.data.suppliers])
+    if (b.data.suppliers.length) await client.query('insert into product_suppliers (product_id, supplier_id) select $1, id from suppliers where code = any($2::text[]) and not deleted', [found.rows[0].id, b.data.suppliers])
     await client.query('commit')
     console.log(`[products] ${req.user!.code} assigned ${code} to ${b.data.suppliers.length} supplier(s)`)
     res.json({ row: await one(code) })
@@ -153,4 +153,16 @@ productsRouter.put('/:code/suppliers', write, needs(['Products']), async (req, r
     await client.query('rollback').catch(() => undefined)
     dbError(res, err, 'products suppliers')
   } finally { client.release() }
+})
+
+// DELETE /api/products/:code -> soft delete (deleted = true). A product that is on a delivery cannot go: delete or change that delivery first.
+productsRouter.delete('/:code', write, needs(['Products']), async (req, res) => {
+  const code = String(req.params.code)
+  try {
+    const used = await query('select 1 from delivery_lines l join products p on p.id = l.product_id join deliveries d on d.id = l.delivery_id where p.code = $1 and not d.deleted limit 1', [code])
+    if (used.rows.length) return fail(res, 409, 'IN_USE', 'This product is on a delivery. Delete that delivery first.')
+    if (!(await softDelete('products', code, req.user!.sub))) return fail(res, 404, 'NOT_FOUND', 'Not found')
+    console.log(`[products] ${req.user!.code} deleted ${code}`)
+    res.json({ ok: true })
+  } catch (err) { dbError(res, err, 'products delete') }
 })

@@ -1,14 +1,17 @@
+import './async-errors' // a failed database call inside a route answers 500 instead of stopping the server
 import cookieParser from 'cookie-parser'
 import cors from 'cors'
 import express from 'express'
 import helmet from 'helmet'
 import { assistantRouter } from './assistant/routes'
 import { authRouter } from './auth/routes'
+import { alertsRouter } from './people/alerts'
 import { employeesRouter } from './people/employees'
 import { clientsRouter, suppliersRouter } from './people/parties'
 import { productsRouter } from './people/products'
 import { deliveriesRouter } from './sales/deliveries'
 import { materialsRouter } from './sales/materials'
+import { recordsRouter } from './sales/records'
 import { stockRouter } from './sales/stock'
 import { usersRouter } from './users/routes'
 import { env } from './config/env'
@@ -35,6 +38,7 @@ app.use(cors({ origin: env.CORS_ORIGIN, credentials: true })) // credentials: le
 for (const path of ['/api/clients', '/api/suppliers', '/api/employees', '/api/products']) app.use(path, express.json({ limit: '200kb' }))
 // a purchase may carry the supplier's quote (up to 3 MB as a file): room for it on this route only (serverless platforms cap bodies at 4.5 MB)
 app.use('/api/materials', express.json({ limit: '4400kb' }))
+app.use('/api/erp', express.json({ limit: '4400kb' })) // saved records may carry an attached file (up to 2 MB each)
 app.use(express.json())
 app.use(cookieParser())
 
@@ -56,7 +60,18 @@ app.use('/api/products', productsRouter)
 app.use('/api/deliveries', deliveriesRouter)
 app.use('/api/stock', stockRouter)
 app.use('/api/materials', materialsRouter)
+app.use('/api/erp', recordsRouter)
+app.use('/api/alerts', alertsRouter)
 app.use('/api/assistant', assistantRouter)
+
+// last resort: any error that reached here (a route that threw, a database call that failed) is answered, never left hanging
+app.use((err: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+  if (res.headersSent) return next(err)
+  const code = (err as { code?: string })?.code
+  console.error('[api] unhandled error:', err instanceof Error ? err.message : err)
+  const busy = code === 'ECONNRESET' || code === 'EMAXCONNSESSION' || /EMAXCONNSESSION|timeout|ECONN/i.test(String((err as Error)?.message ?? ''))
+  res.status(busy ? 503 : 500).json({ error: { code: busy ? 'DB_BUSY' : 'SERVER_ERROR', message: busy ? 'The database is busy. Try again in a moment.' : 'Something went wrong. Try again.' } })
+})
 
 
 export default app

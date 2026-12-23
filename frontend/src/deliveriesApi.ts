@@ -13,6 +13,7 @@ export const listDeliveries = (p: { page: number; pageSize: number; q: string; s
 export const recentDeliveries = () => api<{ items: DeliveryRow[] }>('/api/deliveries/recent').then((r) => r.items)
 export const createDelivery = (input: DeliveryInput) => api<{ row: DeliveryRow }>('/api/deliveries', { method: 'POST', body: JSON.stringify(input) }).then((r) => r.row)
 export const updateDelivery = (id: string, input: DeliveryInput & { version: number }) => api<{ row: DeliveryRow }>(`/api/deliveries/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(input) }).then((r) => r.row)
+export const deleteDelivery = (id: string) => api<{ ok: boolean }>(`/api/deliveries/${encodeURIComponent(id)}`, { method: 'DELETE' })
 export const deliverDelivery = (id: string) => api<{ row: DeliveryRow; stock: StockLevel[] }>(`/api/deliveries/${encodeURIComponent(id)}/deliver`, { method: 'POST' })
 
 export type MovementInput = { product: string; type: string; qty: number; date: string; reference: string; party?: string }

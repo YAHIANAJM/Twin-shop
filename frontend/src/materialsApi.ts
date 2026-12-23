@@ -3,13 +3,20 @@ import type { Entry } from './erpData'
 
 // Materials (what we buy from suppliers) and their purchases: the real API / database.
 export type MaterialRow = Entry & { id: string; name: string; unit: string; stock: number; unitCost: number; value: number; supplier: string; lastPurchase: string }
-export type Purchase = { id: string; date: string; supplier: string; qty: number; unit: string; unitPrice: number; total: number; hasQuote: boolean; quoteName: string; notes: string }
-export type PurchaseInput = { material: string; unit: string; supplier?: string; qty: number; unitPrice: number; date: string; notes: string; quoteName?: string; quoteData?: string }
+export type Purchase = { id: string; date: string; supplier: string; qty: number; unit: string; unitPrice: number; total: number; hasQuote: boolean; quoteName: string; notes: string; paid: number; status: string }
+export type PurchaseInput = { material: string; unit: string; supplier?: string; qty: number; unitPrice: number; date: string; notes: string; paid?: number; quoteName?: string; quoteData?: string }
 type Page = { items: MaterialRow[]; total: number; page: number; pageSize: number; pages: number }
 
 export const listMaterials = (p: { page: number; pageSize: number; q: string }) => api<Page>(`/api/materials?${new URLSearchParams({ page: String(p.page), pageSize: String(p.pageSize), q: p.q })}`)
 export const lookupMaterials = () => api<{ items: { id: string; name: string; unit: string }[] }>('/api/materials/lookup').then((r) => r.items)
 export const listPurchases = (code: string) => api<{ items: Purchase[] }>(`/api/materials/${encodeURIComponent(code)}/purchases`).then((r) => r.items)
+export type PurchaseLine = { id: string; materialId: string; material: string; date: string; supplier: string; qty: number; unit: string; unitPrice: number; total: number; paid: number; status: string }
+/** The latest purchases of every material, for the Expenses page. */
+export const listAllPurchases = () => api<{ items: PurchaseLine[] }>('/api/materials/purchases').then((r) => r.items)
+export const deleteMaterial = (code: string) => api<{ ok: boolean }>(`/api/materials/${encodeURIComponent(code)}`, { method: 'DELETE' })
+export const deletePurchase = (code: string) => api<{ ok: boolean }>(`/api/materials/purchases/${encodeURIComponent(code)}`, { method: 'DELETE' })
+/** One more payment to the supplier on a purchase. */
+export const payPurchase = (code: string, amount: number) => api<{ ok: boolean; paid: number }>(`/api/materials/purchases/${encodeURIComponent(code)}/pay`, { method: 'POST', body: JSON.stringify({ amount }) })
 export const getQuote = (code: string) => api<{ name: string; data: string }>(`/api/materials/purchases/${encodeURIComponent(code)}/quote`)
 export const createPurchase = (input: PurchaseInput) => api<{ purchase: { id: string; material: string } }>('/api/materials/purchases', { method: 'POST', body: JSON.stringify(input) }).then((r) => r.purchase)
 

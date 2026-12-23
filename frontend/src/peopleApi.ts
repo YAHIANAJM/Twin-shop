@@ -7,11 +7,18 @@ export type PersonKind = 'clients' | 'suppliers' | 'employees' | 'products'
 export type PersonRow = Entry & { id: string; name: string; status: string; avatarSeed?: string | null; avatarImage?: string | null; version?: number }
 type Page = { items: PersonRow[]; total: number; page: number; pageSize: number; pages: number }
 
+// a colour picked with the colour wheel is named by its code (#BBB4A2): the name of the product never shows that code
+const tidy = (rows: PersonRow[]): PersonRow[] => rows.map((r): PersonRow => typeof r.name === 'string' && /\s·\s#[0-9a-f]{3,8}$/i.test(r.name) ? ({ ...r, name: r.name.replace(/\s·\s#[0-9a-f]{3,8}$/i, '') } as PersonRow) : r)
 export const listPeople = (kind: PersonKind, p: { page: number; pageSize: number; q: string; status: string }) =>
-  api<Page>(`/api/${kind}?${new URLSearchParams({ page: String(p.page), pageSize: String(p.pageSize), q: p.q, status: p.status })}`)
-export const lookupPeople = (kind: PersonKind) => api<{ items: PersonRow[] }>(`/api/${kind}/lookup`).then((r) => r.items)
+  api<Page>(`/api/${kind}?${new URLSearchParams({ page: String(p.page), pageSize: String(p.pageSize), q: p.q, status: p.status })}`).then((r) => ({ ...r, items: tidy(r.items) }))
+export const lookupPeople = (kind: PersonKind) => api<{ items: PersonRow[] }>(`/api/${kind}/lookup`).then((r) => tidy(r.items))
+export type SupplierPurchase = { id: string; date: string; material: string; qty: number; unit: string; unitPrice: number; total: number; paid: number; status: string }
+/** What we bought from one supplier (material purchases). */
+export const supplierPurchases = (code: string) => api<{ items: SupplierPurchase[] }>(`/api/suppliers/${encodeURIComponent(code)}/purchases`).then((r) => r.items)
 export const fetchPerson = (kind: PersonKind, id: string) => listPeople(kind, { page: 1, pageSize: 1, q: id, status: '' }).then((r) => r.items.find((c) => c.id === id))
 export const createPerson = (kind: PersonKind, input: Record<string, unknown>) => api<{ row: PersonRow }>(`/api/${kind}`, { method: 'POST', body: JSON.stringify(input) }).then((r) => r.row)
+/** Soft delete: the row stays in the database marked as deleted and leaves every list. */
+export const deletePerson = (kind: PersonKind, id: string) => api<{ ok: boolean }>(`/api/${kind}/${encodeURIComponent(id)}`, { method: 'DELETE' })
 export const updatePerson = (kind: PersonKind, id: string, input: Record<string, unknown>) => api<{ row: PersonRow }>(`/api/${kind}/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(input) }).then((r) => r.row)
 
 /** A product is assigned to exactly these suppliers (an empty list = none). */

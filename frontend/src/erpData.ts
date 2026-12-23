@@ -7,9 +7,11 @@ export type Bill = { id: string; type: 'Sales' | 'Purchase'; party: string; date
 export type Payment = { id: string; invoice: string; date: string; total: number; method: string; reference: string; notes: string; delivery?: string; file?: string; fileUrl?: string }
 export type Store = { clients: Entry[]; suppliers: Entry[]; products: Entry[]; deliveries: Delivery[]; invoices: Bill[]; payments: Payment[]; movements: Entry[]; expenses: Entry[]; employees: Entry[]; attendance: Entry[]; categories: Entry[]; logs: Entry[]; payroll: Entry[]; users: Entry[] }
 export type Key = keyof Store | 'stock'
+/** What is shown when a field has no data: the word "None" for text (a number that is empty is shown as 0). */
+export const none = (v: unknown): any => v === 0 ? 0 : v == null || v === '' || v === false || v === '—' ? 'None' : v
 export const day = (value = new Date()) => value.toLocaleDateString('sv-SE')
 export const offset = (n: number, from = day()) => { const date = new Date(`${from}T12:00:00`); date.setDate(date.getDate() + n); return day(date) }
-export const pretty = (value: string) => value ? new Date(`${value}T12:00:00`).toLocaleDateString(locale(), { month: 'short', day: 'numeric', year: 'numeric' }) : '—'
+export const pretty = (value: string) => value ? new Date(`${value}T12:00:00`).toLocaleDateString(locale(), { month: 'short', day: 'numeric', year: 'numeric' }) : 'None'
 export const cash = (n: number) => `${new Intl.NumberFormat('en-US', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }).format(n)} DH`
 export const round = (n: number) => Math.round(n * 100) / 100
 export const amount = (doc: Delivery) => round(doc.lines.reduce((a, l) => a + l.qty * l.price, 0) * (1 - doc.discount / 100))
@@ -18,7 +20,7 @@ export const amount = (doc: Delivery) => round(doc.lines.reduce((a, l) => a + l.
 export const paid = (s: Store, bill: Bill) => round(s.payments.filter((p) => p.invoice === bill.id || (!p.invoice && !!p.delivery && bill.links.includes(p.delivery))).reduce((a, p) => a + p.total, 0))
 export const remaining = (s: Store, bill: Bill) => round(bill.total - paid(s, bill))
 export const status = (s: Store, bill?: Bill) => !bill ? 'Unpaid' : remaining(s, bill) <= 0 ? 'Paid' : bill.due < day() ? 'Overdue' : paid(s, bill) > 0 ? 'Partially Paid' : 'Unpaid'
-export const nameOf = (s: Store, id: unknown) => [...s.clients, ...s.suppliers, ...s.products, ...s.employees, ...s.categories].find((r) => r.id === id)?.name?.toString() ?? '—'
+export const nameOf = (s: Store, id: unknown) => [...s.clients, ...s.suppliers, ...s.products, ...s.employees, ...s.categories].find((r) => r.id === id)?.name?.toString() ?? 'None'
 // The stock of a product is kept by the server (it changes when a delivery is delivered or a movement is recorded).
 export const stock = (s: Store, id: string) => Number(s.products.find((p) => p.id === id)?.stock ?? 0)
 export const linked = (s: Store, id: string) => s.invoices.find((b) => b.links.includes(id))

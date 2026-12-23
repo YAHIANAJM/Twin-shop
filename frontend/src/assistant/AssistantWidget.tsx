@@ -38,6 +38,8 @@ export default function AssistantWidget() {
     setFacing(undefined)
   }, [])
   const close = useCallback(() => { setOpen(false); setGuideSpot(null) }, [])
+  // the page keeps room for the chat box (the footer's page switcher moves left of it)
+  useEffect(() => { document.documentElement.dataset.assistant = open ? 'open' : 'closed'; return () => { delete document.documentElement.dataset.assistant } }, [open])
 
   useEffect(() => {
     alive.current = true

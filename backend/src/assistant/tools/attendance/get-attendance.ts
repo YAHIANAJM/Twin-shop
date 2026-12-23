@@ -24,7 +24,7 @@ export const getAttendance: Tool<{ date?: string; employee?: string }> = {
       `select e.code, e.full_name, coalesce(a.status::text, 'not_recorded') as status, coalesce(a.overtime_hours, 0)::float8 as overtime_hours
          from employees e
          left join attendance a on a.employee_id = e.id and a.work_date = $1
-        where e.status = 'active' ${e ? 'and (e.full_name ilike $2 or e.code ilike $2)' : ''}
+        where e.status = 'active' and not e.deleted ${e ? 'and (e.full_name ilike $2 or e.code ilike $2)' : ''}
         order by e.full_name`,
       e ? [date, like(e)] : [date],
     )

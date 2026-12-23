@@ -1,5 +1,5 @@
 import express, { Router } from 'express'
-import rateLimit from 'express-rate-limit'
+import { rateLimit } from 'express-rate-limit'
 import { authenticateToken } from '../auth/middleware'
 import { activeSession, endSession, runChat, sessionItems, type ChatEvent } from './chat'
 import { GroqError, SpeechError, elevenSpeak, groqConfigured, groqTranscribe, speechConfigured } from './groq'

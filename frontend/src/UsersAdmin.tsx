@@ -3,6 +3,7 @@ import { ApiError, api } from './auth/AuthContext'
 import { toast } from './erpToast'
 import { type Entry } from './erpData'
 import { navigation } from './erpModules'
+import UserActivity from './UserActivity'
 import { locale } from './i18n/translate'
 import { Badge, Field, Icon, Modal, Table, button, control, primary, type Column } from './erpUI'
 
@@ -21,7 +22,8 @@ const GRANTABLE = navigation.flatMap((g) => g.items.map(([n]) => String(n))).fil
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Cannot reach the server.')
 
 /** Users & Permissions: the real accounts, stored in the database. Director only. */
-export default function UsersAdmin({ currentCode }: { currentCode: string }) {
+export default function UsersAdmin({ currentCode, logs }: { currentCode: string; logs: Entry[] }) {
+  const [activityOf, setActivityOf] = useState<ApiUser | null>(null) // the person whose actions are shown in the side box
   const [users, setUsers] = useState<ApiUser[]>([])
   const setError = (message: string) => { if (message) toast(message, true) } // errors show as a toast, never inside the form
   const [loading, setLoading] = useState(true)
@@ -71,7 +73,9 @@ export default function UsersAdmin({ currentCode }: { currentCode: string }) {
         <button type="button" className={primary} onClick={() => setEditing('new')}><Icon name="plus" />Add User</button>
       </div>
     </div>
-    <Table name="Users" rows={rows} columns={columns} action={(row) => { const inv = invitations.find((i) => `inv:${i.id}` === row.id); if (inv) setViewing(inv); else setEditing(users.find((u) => u.id === row.id) ?? null) }} />
+    <Table name="Users" rows={rows} columns={columns} action={(row) => { const inv = invitations.find((i) => `inv:${i.id}` === row.id); if (inv) setViewing(inv); else setEditing(users.find((u) => u.id === row.id) ?? null) }}
+      menu={(row) => { const inv = invitations.find((i) => `inv:${i.id}` === row.id); const u = users.find((x) => x.id === row.id); return inv ? [{ label: 'See invitation', icon: 'eye', run: () => setViewing(inv) }] : [{ label: 'See activity', icon: 'clock', run: () => { if (u) setActivityOf(u) } }, { label: 'Edit user', icon: 'edit', run: () => setEditing(u ?? null) }] }} />
+    {activityOf && <UserActivity name={activityOf.name} code={activityOf.code} logs={logs} close={() => setActivityOf(null)} />}
     {viewing && <PendingModal inv={viewing} close={() => setViewing(null)} resend={() => { const i = viewing; setViewing(null); void resend(i) }} revoke={() => { const i = viewing; setViewing(null); void revoke(i) }} />}
     {inviting && <InviteForm close={() => setInviting(false)} done={(res) => { setInviting(false); setInviteResult(res); void load() }} />}
     {inviteResult && <InviteResultModal result={inviteResult} close={() => setInviteResult(null)} />}

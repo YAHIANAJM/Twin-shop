@@ -6,6 +6,10 @@ import { checkDatabase } from './db/startup-check'
 import { checkMail } from './mail/mailer'
 import { pool } from './db/pool'
 
+// A database hiccup (a dropped connection, too many connections) must never end the process: it is logged and the next request tries again.
+process.on('unhandledRejection', (reason) => console.error('[process] unhandled rejection:', reason instanceof Error ? reason.message : reason))
+process.on('uncaughtException', (err) => console.error('[process] uncaught exception:', err.message))
+
 async function main() {
   console.log(`[boot] Twin Shop API starting (${env.NODE_ENV})`)
   console.log(`[boot] config OK - port ${env.PORT}, CORS origin ${env.CORS_ORIGIN}`)

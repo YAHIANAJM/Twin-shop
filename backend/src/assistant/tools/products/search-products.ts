@@ -19,7 +19,7 @@ export const searchProducts: Tool<{ query?: string; low_stock_only?: boolean; wi
   },
   async run(args) {
     const q = str(args.query)
-    const where: string[] = []
+    const where: string[] = ['not p.deleted']
     const params: unknown[] = []
     if (q) {
       params.push(like(q))

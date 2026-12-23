@@ -29,7 +29,7 @@ stockRouter.get('/movements', read, needs(PAGES), async (req, res) => {
   try {
     const { rows } = await query(
       `select m.code as id, pr.code as product, m.qty::float8 as qty, m.type, coalesce(m.reference, '') as reference, coalesce(m.party_code, '') as party, to_char(m.movement_date, 'YYYY-MM-DD') as date
-         from stock_movements m join products pr on pr.id = m.product_id where ($1 = '' or pr.code = $1) order by m.created_at desc, m.code desc limit $2`, [p.data.product, p.data.limit])
+         from stock_movements m join products pr on pr.id = m.product_id where not pr.deleted and ($1 = '' or pr.code = $1) order by m.created_at desc, m.code desc limit $2`, [p.data.product, p.data.limit])
     res.json({ items: rows })
   } catch (err) { dbError(res, err, 'stock movements') }
 })
@@ -43,7 +43,7 @@ stockRouter.post('/movements', write, needs(PAGES), async (req, res) => {
   const client = await pool.connect()
   try {
     await client.query('begin')
-    const p = (await client.query('select id, code, name, stock_qty::float8 as stock, reserved::float8 as reserved from products where code = $1 for update', [d.product])).rows[0]
+    const p = (await client.query('select id, code, name, stock_qty::float8 as stock, reserved::float8 as reserved from products where code = $1 and not deleted for update', [d.product])).rows[0]
     if (!p) { await client.query('rollback'); return fail(res, 404, 'NOT_FOUND', 'Product not found') }
     if (signed < 0 && p.stock < -signed) { await client.query('rollback'); return fail(res, 409, 'NOT_ENOUGH_STOCK', 'Not enough stock for this movement.') }
     await client.query('update products set stock_qty = stock_qty + $2, version = version + 1, updated_at = now() where id = $1', [p.id, signed])

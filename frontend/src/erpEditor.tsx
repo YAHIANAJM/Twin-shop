@@ -6,10 +6,24 @@ import { Field, Icon, Modal, button, control, flat, primary } from './erpUI'
 import InvoiceSheet, { billStatus, buildSheet } from './InvoicePreview'
 import { ReceiptTicket } from './PaymentReceipt'
 
+/** The work day starts at 08:00: arriving at 11:00 is 3 hours late. The two fields below follow each other. */
+const WORK_START = 8
+const toTime = (hours: number) => { const m = Math.round((WORK_START + hours) * 60); return `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}` }
+const toHours = (time: string) => { const [h, m] = time.split(':').map(Number); return Number.isFinite(h) && Number.isFinite(m) ? Math.max(0, Math.round(((h * 60 + m) / 60 - WORK_START) * 100) / 100) : 0 }
+/** Late: the time he came, or the hours he was late / missed. Typing one fills the other. */
+function LateInputs({ suffix = '', late = 0, arrival = '' }: { suffix?: string; late?: number; arrival?: string }) {
+  const [hours, setHours] = useState(late > 0 ? String(late) : '')
+  const [time, setTime] = useState(arrival || (late > 0 ? toTime(late) : ''))
+  return <div className="col-span-full grid grid-cols-2 gap-2">
+    <Field label="Arrival time"><input className={control} type="time" name={`arrival${suffix}`} value={time} onChange={(e) => { setTime(e.target.value); setHours(e.target.value ? String(toHours(e.target.value)) : '') }}/></Field>
+    <Field label="Hours late (missed)"><input className={control} type="number" min="0" max="24" step=".25" name={`late${suffix}`} value={hours} onChange={(e) => { setHours(e.target.value); setTime(e.target.value !== '' ? toTime(Number(e.target.value)) : '') }}/></Field>
+    <p className="col-span-2 -mt-1 text-xs text-erp-muted">Work starts at 08:00. Enter the arrival time, or the hours he was late.</p>
+  </div>
+}
 const methods = ['Bank transfer', 'Cash', 'Check', 'Card']
 const attendanceStatuses = ['Present', 'Absent', 'Late', 'On Leave']
 const prefixes: Partial<Record<Key, string>> = { clients:'CL',suppliers:'SUP',products:'PR',categories:'CAT',expenses:'EXP',employees:'EMP',users:'USR',attendance:'ATT',payroll:'PRL',movements:'STK' }
-export type EditState = { key: Key; id?: string; party?: string; invoice?: string; links?: string[]; date?: string; bulk?: boolean; scan?: boolean; adjust?: boolean }
+export type EditState = { key: Key; id?: string; party?: string; invoice?: string; links?: string[]; date?: string; bulk?: boolean; scan?: boolean; adjust?: boolean; product?: string }
 type Props = { store: Store; edit: EditState; close: () => void; commit: (store: Store, name: string, detail: string) => void; workspace?: string; notify?: (text: string) => void }
 export default function Editor({ store, edit, close, commit, workspace = 'Twin Shop', notify }: Props) {
   const key = edit.key === 'stock' ? 'movements' : edit.key
@@ -20,7 +34,7 @@ export default function Editor({ store, edit, close, commit, workspace = 'Twin S
   // payments: the client is picked first; when the form opens from an invoice or a delivery note, its client is already there
   const presetParty = key === 'payments' ? (store.invoices.find((b) => b.id === edit.invoice)?.party ?? store.deliveries.find((d) => d.id === edit.invoice)?.party) : undefined
   const [party, setParty] = useState(note?.party ?? bill?.party ?? edit.party ?? presetParty ?? '')
-  const [lines, setLines] = useState<Line[]>(note?.lines ?? [{ product: '', qty: 1, price: 0 }])
+  const [lines, setLines] = useState<Line[]>(note?.lines ?? [{ product: edit.product ?? '', qty: 1, price: edit.product ? Number(store.products.find((p) => p.id === edit.product)?.price ?? 0) : 0 }])
   const [discount, setDiscount] = useState(note?.discount ?? 0)
   const [kind, setKind] = useState<string>(bill?.type ?? (key === 'movements' ? 'Purchase receipt' : 'Sales'))
   const [billId, setBillId] = useState(edit.invoice ?? '')
@@ -42,6 +56,10 @@ export default function Editor({ store, edit, close, commit, workspace = 'Twin S
   const [payNotes, setPayNotes] = useState('')
   const setError = (message: string) => { if (message) toast(message, true) } // errors show as a toast, never inside the form
   const [saving, setSaving] = useState(false)
+  const [rosterDate, setRosterDate] = useState(String(edit.date || day())) // attendance: the day being filled for every employee
+  const [oneEmployee, setOneEmployee] = useState(String(record?.employee ?? edit.party ?? '')) // attendance (one record): the employee chosen
+  const [oneStatus, setOneStatus] = useState(String(record?.status ?? 'Present')) // attendance (one record): the status chosen
+  const [rowStatus, setRowStatus] = useState<Record<string, string>>({})
   const [file, setFile] = useState<File>()
   const [preview, setPreview] = useState('')
   useEffect(() => {
@@ -51,7 +69,7 @@ export default function Editor({ store, edit, close, commit, workspace = 'Twin S
   const validBill = store.invoices.find((b) => b.id === billId)
   const validNote = validBill ? undefined : store.deliveries.find((d) => d.id === billId && !linked(store, d.id)) // a delivery note paid on its own
   const dueNow = validBill ? remaining(store, validBill) : validNote ? noteLeft(store, validNote) : 0
-  const payOptions = [...store.invoices.filter((b) => b.type === 'Sales' && (!party || b.party === party) && remaining(store, b) > 0), ...openNotes(store, party)]
+  const payOptions = [...store.invoices.filter((b) => b.type === 'Sales' && (!party || b.party === party) && remaining(store, b) > 0)]
   const old = (name: string) => record?.[name] ?? ''
   const field = (label: string, node: ReactNode) => <Field label={label}>{node}</Field>
   const text = (name: string, label: string, required = false, type = 'text', defaultValue = old(name)) => field(label, <input className={control} name={name} type={type} defaultValue={defaultValue} required={required}/>)
@@ -66,7 +84,7 @@ export default function Editor({ store, edit, close, commit, workspace = 'Twin S
   const linkedTotal = round(store.deliveries.filter((d) => ids.includes(d.id)).reduce((n, d) => n + amount(d), 0))
   const total = amount({id:'',date:'',party,lines,discount,notes:'',confirmed:false})
   const deliveryId = note?.id ?? ''
-  const title = edit.bulk ? 'Bulk attendance entry' : key === 'deliveries' ? `${note ? 'Edit' : 'Open a'} Delivery` : key === 'invoices' ? (scan && !bill ? 'Scan an old invoice' : `${bill ? 'Edit' : 'Create'} Invoice`) : key === 'payments' ? 'Register Payment' : key === 'movements' ? 'Record Stock Movement' : key === 'attendance' ? (record ? 'Correct Attendance' : 'Register Attendance') : key === 'payroll' ? 'Review Payroll Line' : `${existing ? 'Edit' : 'Add'} ${({clients:'Client',suppliers:'Supplier',products:'Product',categories:'Category',employees:'Employee',expenses:'Expense',users:'User'} as Partial<Record<Key,string>>)[key] ?? 'Record'}`
+  const title = edit.bulk ? 'Register attendance' : key === 'deliveries' ? `${note ? 'Edit' : 'Open a'} Delivery` : key === 'invoices' ? (scan && !bill ? 'Scan an old invoice' : `${bill ? 'Edit' : 'Create'} Invoice`) : key === 'payments' ? 'Register Payment' : key === 'movements' ? 'Record Stock Movement' : key === 'attendance' ? (record ? 'Correct Attendance' : 'Register Attendance') : key === 'payroll' ? 'Review Payroll Line' : `${existing ? 'Edit' : 'Add'} ${({clients:'Client',suppliers:'Supplier',products:'Product',categories:'Category',employees:'Employee',expenses:'Expense',users:'User'} as Partial<Record<Key,string>>)[key] ?? 'Record'}`
   const grid = (children: ReactNode) => <div className="grid gap-3 sm:grid-cols-2">{children}</div>
   const changeItem = (index: number, update: Partial<InvoiceItem>) => setItems((prior) => prior.map((item, i) => i === index ? { ...item, ...update } : item))
   const itemsTotal = round(items.reduce((n, i) => n + i.qty * i.price, 0))
@@ -81,14 +99,25 @@ export default function Editor({ store, edit, close, commit, workspace = 'Twin S
     }
     return ''
   }
+  // a product that falls under its minimum once this delivery leaves: a warning (not an error) before anything is confirmed
+  const lowAfter = (all: Line[], only?: string) => {
+    const want = new Map<string, number>()
+    for (const l of all) if (l.product) want.set(l.product, (want.get(l.product) ?? 0) + (l.qty || 0))
+    for (const [id, qty] of want) {
+      if (only && id !== only) continue
+      const min = Number(store.products.find((p) => p.id === id)?.minimum ?? 0), left = stock(store, id) - qty
+      if (min > 0 && left >= 0 && left < min) return `Low stock: only ${left} of ${nameOf(store, id)} will be left (minimum ${min}).`
+    }
+    return ''
+  }
   const changeLine = (index: number, update: Partial<Line>) => {
     const next = lines.map((line, i) => i === index ? { ...line, ...update } : line)
     setLines(next)
-    if (key === 'deliveries' && ('qty' in update || 'product' in update)) { const message = shortOf(next, next[index].product); if (message) notify?.(message) }
+    if (key === 'deliveries' && ('qty' in update || 'product' in update)) { const message = shortOf(next, next[index].product); if (message) notify?.(message); else { const low = lowAfter(next, next[index].product); if (low) toast(low) } }
   }
   let fields: ReactNode
   if (key === 'deliveries') fields = <>
-    {grid(<>{partySelect(store.clients, 'Client')}{dateInput()}{text('time','Time',false,'time',String(note?.time ?? ''))}{field('Related sales invoice', <select className={control} value={billId || linked(store, deliveryId)?.id || ''} disabled={!party || !!linked(store, deliveryId)} onChange={(e) => setBillId(e.target.value)}>{option('', 'None')}{store.invoices.filter((b) => b.type === 'Sales' && b.party === party).map((b) => option(b.id,b.id))}</select>)}</>)}
+    {grid(<>{partySelect(store.clients, 'Client')}{dateInput()}{text('time','Time',false,'time',String(note?.time ?? ''))}</>)}
     <fieldset className="grid gap-2"><legend className="mb-2 text-sm font-semibold">Product lines</legend>
       {lines.map((line, i) => <div key={i} className="grid grid-cols-2 items-end gap-2 rounded-lg border border-erp-line p-2.5 sm:grid-cols-[2fr_1fr_1fr_auto_auto]">
         {field('Product / REF', <select value={line.product} className={control} required onChange={(e) => {const product = store.products.find((p) => p.id === e.target.value);changeLine(i,{product:e.target.value,price:Number(product?.price ?? 0)})}}>{option('','Select…')}{store.products.filter((p) => p.status === 'Active' || p.id === line.product).map((p) => option(p.id, `${p.sku} · ${p.name}`))}</select>)}
@@ -132,14 +161,13 @@ export default function Editor({ store, edit, close, commit, workspace = 'Twin S
   </>
   else if (key === 'payments') fields = <>
     {field('Client', <select required className={control} value={party} onChange={(e) => { setParty(e.target.value); setBillId('') }}>{option('', 'Select a client')}{store.clients.map((c) => option(c.id, String(c.name)))}</select>)}
-    {field('Pay', <select required value={billId} className={control} disabled={!party} onChange={(e) => setBillId(e.target.value)}>{option('', party ? (payOptions.length ? 'Select a delivery note (BL) or an invoice' : 'Nothing is waiting for payment') : 'Select a client first')}{payOptions.map((o) => 'lines' in o ? option(o.id, `${o.id} · delivery note · ${cash(noteLeft(store, o))} due`) : option(o.id, `${o.id} · invoice · ${cash(remaining(store, o))} due`))}</select>)}
+    {field('Pay', <select required value={billId} className={control} disabled={!party} onChange={(e) => setBillId(e.target.value)}>{option('', party ? (payOptions.length ? 'Select an invoice' : 'No invoice is waiting for payment') : 'Select a client first')}{payOptions.map((o) => option(o.id, `${o.id} · ${cash(remaining(store, o))} due`))}</select>)}
     {(validBill || validNote) && <div className="rounded-lg bg-erp-bg p-3 text-sm"><strong>{nameOf(store, validBill?.party ?? validNote?.party)}</strong> · {validBill ? 'Invoice' : 'Delivery note (BL)'} · Outstanding: {cash(dueNow)}</div>}
     <div className="grid grid-cols-[9.5rem_minmax(0,1fr)] gap-3">
       <UploadTile file={file} onFile={setFile} preview={preview} label="Proof of payment" hint="Check, slip or receipt photo"/>
       <div className="grid content-start gap-3">{field('Payment method', <select className={control} name="method" value={payMethod} onChange={(e) => setPayMethod(e.target.value)}>{methods.map((m) => option(m,m))}</select>)}{field('Reference number', <input className={control} name="reference" value={payRef} onChange={(e) => setPayRef(e.target.value)}/>)}</div>
     </div>
     <div className="grid grid-cols-2 gap-3">{field('Date', <input className={control} name="date" type="date" required value={payDate} onChange={(e) => setPayDate(e.target.value)}/>)}{field('Payment amount', <input className={control} name="total" type="number" required min="0.01" step=".01" value={payAmount} onChange={(e) => setPayAmount(e.target.value)}/>)}</div>
-    {validBill && related('delivery','Related Delivery',store.deliveries.filter((d) => validBill.links.includes(d.id)).map((d) => ({id:d.id,name:d.id})),true)}
     {field('Notes', <textarea name="notes" className={control} rows={2} value={payNotes} onChange={(e) => setPayNotes(e.target.value)}/>)}
   </>
   else if (key === 'movements') fields = <>
@@ -150,10 +178,27 @@ export default function Editor({ store, edit, close, commit, workspace = 'Twin S
   else if (key === 'clients' || key === 'suppliers') fields = <>{text('name','Company name',true)}{grid(<>{text('contact','Contact person',true)}{text('phone','Phone',false,'tel')}{text('address','Address')}{select('status','Status',['Active','Inactive'])}</>)}</>
   else if (key === 'products') fields = <>{grid(<>{text('name','Product name',true)}{text('sku','REF',true)}{related('category','Category',store.categories)}{related('supplier','Supplier',store.suppliers,true)}{number('cost','Purchase price')}{number('price','Selling price')}{select('unit','Unit',['Piece','Meter','Roll','Box','Kilogram'])}{select('status','Status',['Active','Inactive'])}{number('minimum','Minimum stock',old('minimum') || 0,0,'1')}{number('reserved','Reserved stock',old('reserved') || 0,0,'1')}</>)}{text('description','Description')}{attachment('Product image (optional)','image/*')}{preview && <img src={preview} alt="Selected product image" className="size-20 rounded-lg object-cover" onError={(e) => {e.currentTarget.hidden = true}}/>}</>
   else if (key === 'expenses') fields = <>{text('description','Description',true)}{grid(<>{select('category','Category',expenseCategories)}{number('total','Amount',old('total'),0.01)}{dateInput()}{select('method','Payment method',methods)}{select('status','Payment status',['Paid','Unpaid'])}</>)}{attachment('Receipt attachment (optional)')}</>
-  else if (key === 'employees') fields = <>{text('name','Full name',true)}{grid(<>{text('cin','CIN (national ID card)',true)}{text('phone','Phone',false,'tel')}{text('position','Position',true)}{text('department','Department',true)}{dateInput('date','Employment date')}{number('rate','Salary per day (DH)')}{select('status','Status',['Active','Inactive'])}</>)}{attachment('Employee document (optional)')}</>
+  else if (key === 'employees') fields = <>{text('name','Full name',true)}{grid(<>{text('cin','CIN (national ID card)',true)}{text('phone','Phone',false,'tel')}{text('position','Position',true)}{dateInput('date','Employment date')}{number('rate','Salary per day (DH)')}{select('status','Status',['Active','Inactive'])}</>)}{attachment('Employee document (optional)')}</>
   else if (key === 'attendance') fields = <>
-    {edit.bulk ? <fieldset className="grid gap-0.5"><legend className="text-sm font-semibold">Employees</legend>{store.employees.filter((e) => e.status === 'Active').map((e) => <label key={e.id} className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" name="employees" className="size-4" value={e.id}/>{e.name}</label>)}</fieldset> : related('employee','Employee',store.employees,false,old('employee') || edit.party)}
-    {grid(<>{dateInput()}{select('status','Attendance status',attendanceStatuses)}{number('overtime','Overtime hours',old('overtime') || 0)}{select('approval','Approval status',['Pending','Approved'])}</>)}
+    {edit.bulk ? <>
+      <fieldset className="grid gap-2 rounded-xl border border-erp-line px-3 pb-3 pt-1"><legend className="px-2 text-sm font-semibold">Employees</legend>
+        {store.employees.filter((e) => e.status === 'Active').map((e) => {
+          const done = store.attendance.find((a) => a.employee === e.id && a.date === rosterDate)
+          const state = rowStatus[String(e.id)] ?? String(done?.status ?? 'Present')
+          return <div key={`${e.id}-${rosterDate}`} className="grid grid-cols-2 items-end gap-2 rounded-lg border border-erp-line p-2.5 sm:grid-cols-[2fr_1.3fr_1fr]">
+            <div className="col-span-2 min-w-0 sm:col-span-1"><p className="truncate text-sm font-semibold">{e.name}</p><p className="truncate text-xs text-erp-muted">{[e.position, e.id].filter(Boolean).join(' · ')}</p></div>
+            {field('Attendance status', <select name={`status_${e.id}`} className={control} value={state} onChange={(ev) => setRowStatus((r) => ({ ...r, [String(e.id)]: ev.target.value }))}>{attendanceStatuses.map((s) => option(s, s))}</select>)}
+            {state === 'Late'
+              ? <LateInputs key={`late-${e.id}-${rosterDate}`} suffix={`_${e.id}`} late={Number(done?.late ?? 0)} arrival={String(done?.arrival ?? '')}/>
+              : e.hasOvertime ? field(`Overtime hours · ${cash(Number(e.overtimeRate))}/h`, <input key={`ot-${e.id}-${rosterDate}`} name={`overtime_${e.id}`} className={control} type="number" min="0" step=".25" defaultValue={String(done?.overtime ?? e.overtimeHours ?? 0)}/>) : <span className="hidden sm:block"/>}
+          </div>
+        })}
+        {!store.employees.some((e) => e.status === 'Active') && <p className="rounded-lg border border-dashed border-erp-line px-3 py-6 text-center text-sm text-erp-muted">No active employee yet. Add employees first.</p>}
+      </fieldset>
+    </> : <>
+      {field('Employee', <select name="employee" required className={control} value={oneEmployee} onChange={(e) => setOneEmployee(e.target.value)}>{option('', 'Select…')}{store.employees.map((r) => option(r.id, String(r.name)))}</select>)}
+      {grid(<>{dateInput()}{field('Attendance status', <select name="status" className={control} value={oneStatus} onChange={(e) => setOneStatus(e.target.value)}>{attendanceStatuses.map((v) => option(v, v))}</select>)}{oneStatus === 'Late' ? <LateInputs late={Number(old('late') || 0)} arrival={String(old('arrival') || '')}/> : (() => { const who = store.employees.find((r) => r.id === oneEmployee); return who?.hasOvertime ? <div key={who.id} className="contents">{number('overtime',`Overtime hours · ${cash(Number(who.overtimeRate))}/h`,old('overtime') || who.overtimeHours || 0,0,'.25')}</div> : <p className="self-end pb-2 text-sm text-erp-muted">{who ? 'No overtime shift for this employee.' : ''}</p> })()}</>)}
+    </>}
   </>
   else if (key === 'payroll') fields = <>{grid(<>{number('overtime','Overtime pay')}{number('bonus','Bonuses')}{number('deduction','Deductions')}</>)}</>
   else if (key === 'users') fields = <>{text('name','Full name',true)}{text('email','Email',true,'email')}{select('role','Role',roles)}{select('status','Status',['Active','Inactive'])}</>
@@ -184,8 +229,16 @@ export default function Editor({ store, edit, close, commit, workspace = 'Twin S
         const input = { client: party, date: str('date'), time: str('time'), discount, notes: str('notes'), lines: lines.map((l) => ({ product: l.product, qty: l.qty, price: l.price })) }
         d = await (note ? updateDelivery(note.id, { ...input, version: note.version ?? 1 }) : createDelivery(input))
       } catch (e) { setSaving(false); const message = e instanceof Error ? e.message : 'The delivery could not be saved.'; return fail(message) }
+      // a new delivery note goes by itself into the open invoice of its client; when there is none (or it is fully paid) a new invoice starts
+      let autoInvoices = invoice ? store.invoices.map((x) => x.id === invoice.id ? { ...x, links:[...new Set([...x.links,d.id])],total:round(x.total - (note && x.links.includes(note.id) ? amount(note) : 0) + total) } : x) : store.invoices
+      let autoDetail = d.id
+      if (!note) {
+        const open = store.invoices.find((b) => b.type === 'Sales' && b.party === party && b.links.length > 0 && !b.items && !b.attachment && remaining(store, b) > 0)
+        if (open) { autoInvoices = store.invoices.map((x) => x.id === open.id ? { ...x, links:[...x.links,d.id],total:round(x.total + amount(d)) } : x); autoDetail = `${d.id} · ${open.id}` }
+        else { const fresh: Bill = { id: next(store.invoices,'INV'), party, type: 'Sales', date: d.date, due: offset(14, d.date), links: [d.id], total: amount(d) }; autoInvoices = [fresh, ...store.invoices]; autoDetail = `${d.id} · ${fresh.id}` }
+      }
       commit({...store,deliveries: note ? store.deliveries.map((x) => x.id === d.id ? d : x) : [d,...store.deliveries],
-        invoices: invoice ? store.invoices.map((x) => x.id === invoice.id ? { ...x, links:[...new Set([...x.links,d.id])],total:round(x.total - (note && x.links.includes(note.id) ? amount(note) : 0) + total) } : x) : store.invoices},note ? 'Delivery updated' : 'Delivery created',d.id)
+        invoices: autoInvoices},note ? 'Delivery updated' : 'Delivery created',autoDetail)
     } else if (key === 'invoices') {
       if (!party || str('due') < str('date')) return fail('Choose a valid account and a due date on or after the invoice date.')
       if (bill && bill.party !== party && store.payments.some((p) => p.invoice === bill.id)) return fail('The account cannot change after payments are allocated.')
@@ -213,17 +266,21 @@ export default function Editor({ store, edit, close, commit, workspace = 'Twin S
         commit({...store,movements:[r.movement,...store.movements],products:store.products.map((p) => p.id === r.stock.id ? { ...p, stock: r.stock.stock } : p)},'Stock movement confirmed',String(r.movement.id))
       } catch (e) { setSaving(false); return fail(e instanceof Error ? e.message : 'The movement could not be saved.') }
     } else if (key === 'attendance') {
-      const employees = edit.bulk ? form.getAll('employees').map(String) : [str('employee')]
+      const employees = edit.bulk ? store.employees.filter((e) => e.status === 'Active').map((e) => e.id) : [str('employee')]
       if (!employees.length) return fail('Select at least one employee.')
       const changedDates = [str('date'), String(record?.date ?? '')]
       if (store.payroll.some((p) => ['Approved','Locked'].includes(String(p.status)) && changedDates.some((d) => d >= String(p.week) && d <= offset(6,String(p.week))))) return fail('This date belongs to an approved or locked payroll week.')
+      for (const employee of employees) {
+        const st = edit.bulk ? str(`status_${employee}`) : str('status'), sfx = edit.bulk ? `_${employee}` : ''
+        if (st === 'Late' && !(num(`late${sfx}`) > 0)) return fail(`Enter the arrival time or the hours late${edit.bulk ? ` for ${nameOf(store, employee)}` : ''}.`)
+      }
       const updated = [...store.attendance]
       for (const employee of employees) {
         const direct = updated.findIndex((x) => x.id === edit.id)
         const match = updated.findIndex((x) => x.employee === employee && x.date === str('date'))
         if (direct >= 0 && match >= 0 && direct !== match) return fail('An attendance record already exists for this employee and date.')
         const i = direct >= 0 ? direct : match
-        const data = {id: i >= 0 ? updated[i].id : next(updated,'ATT'),employee,date:str('date'),status:str('status'),approval:str('approval'),overtime:num('overtime')}
+        const data = {id: i >= 0 ? updated[i].id : next(updated,'ATT'),employee,date:str('date'),status:edit.bulk ? str(`status_${employee}`) : str('status'),approval:'Approved',overtime:edit.bulk ? (str(`status_${employee}`) === 'Late' ? 0 : num(`overtime_${employee}`)) : (str('status') === 'Late' ? 0 : num('overtime')),late:edit.bulk ? (str(`status_${employee}`) === 'Late' ? num(`late_${employee}`) : 0) : (str('status') === 'Late' ? num('late') : 0),arrival:edit.bulk ? (str(`status_${employee}`) === 'Late' ? str(`arrival_${employee}`) : '') : (str('status') === 'Late' ? str('arrival') : '')}
         if (i >= 0) updated[i] = data; else updated.unshift(data)
       }
       const payroll = store.payroll.filter((p) => p.status !== 'Draft' || !changedDates.some((d) => d >= String(p.week) && d <= offset(6,String(p.week))))
@@ -240,7 +297,7 @@ export default function Editor({ store, edit, close, commit, workspace = 'Twin S
       for (const [name,value] of form) data[name] = numeric.includes(name) ? Number(value) : String(value).trim()
       if (key === 'products' && collection.some((p) => p.id !== data.id && String(p.sku).toLowerCase() === String(data.sku).toLowerCase())) return fail('That REF is already in use.')
       if (file) { data.file = file.name; data.fileUrl = fileLink() }
-      commit({...store,[key]:existing ? collection.map((r) => r.id === data.id ? data : r) : [data,...collection]},existing ? 'Record updated' : 'Record created',String(data.name ?? data.description ?? data.id))
+      commit({...store,[key]:existing ? collection.map((r) => r.id === data.id ? data : r) : [data,...collection]},`${({ expenses: 'Expense', categories: 'Category', products: 'Product' } as Partial<Record<Key, string>>)[key] ?? 'Record'} ${existing ? 'updated' : 'created'}`,String(data.name ?? data.description ?? data.id))
     }
   }
   // an invoice is typed on the left while its sheet is drawn on the right
@@ -250,7 +307,7 @@ export default function Editor({ store, edit, close, commit, workspace = 'Twin S
   const balance = validBill || validNote ? Math.max(0, round(dueNow - payValue)) : 0
   const target = validBill ?? validNote
   const ticket = key === 'payments' ? <div className="mx-auto my-auto w-full max-w-[26rem]"><ReceiptTicket data={{ storeName: workspace, number: next(store.payments,'PAY'), date: pretty(payDate), client: target ? nameOf(store, target.party) : '—', invoice: target?.id ?? '—', kind: validNote ? 'delivery' : undefined, method: payMethod, reference: payRef, amount: cash(payValue), invoiceTotal: validBill ? cash(validBill.total) : validNote ? cash(amount(validNote)) : '—', balance: cash(balance), settled: !!target && payValue > 0 && balance <= 0, stamp: target && payValue > 0 ? undefined : 'DRAFT', notes: payNotes, proofUrl: preview || undefined }}/></div> : undefined
-  return <Modal title={title} close={close} aside={scan ? <ScanPreview file={file} url={preview || bill?.attachment}/> : sheet ? <InvoiceSheet live data={sheet}/> : ticket}><form onSubmit={submit} className="grid gap-3.5">
+  return <Modal title={title} close={close} extra={edit.bulk && key === 'attendance' ? <input form="attendance-form" name="date" type="date" required aria-label="Date" className={`${control} !w-auto`} value={rosterDate} onChange={(e) => { setRosterDate(e.target.value); setRowStatus({}) }}/> : undefined} aside={scan ? <ScanPreview file={file} url={preview || bill?.attachment}/> : sheet ? <InvoiceSheet live data={sheet}/> : ticket}><form id="attendance-form" onSubmit={submit} className="grid gap-3.5">
     {fields}
     <div className="flex flex-wrap justify-end gap-2"><button type="button" onClick={close} className={button}>Cancel</button><button type="submit" disabled={saving} className={primary}><Icon name="check"/>{key === 'deliveries' ? 'Open delivery' : 'Save record'}</button></div>
   </form></Modal>

@@ -37,12 +37,12 @@ const listQuery = z.object({
   from: date.or(z.literal('')).default(''),
   to: date.or(z.literal('')).default(''),
 })
-const one = async (code: string) => (await query(`select ${COLUMNS} ${FROM} where d.code = $1`, [code])).rows[0]
+const one = async (code: string) => (await query(`select ${COLUMNS} ${FROM} where d.code = $1 and not d.deleted`, [code])).rows[0]
 
 /** Links the lines to the products; fails (returns the missing code) if a product does not exist. */
 async function insertLines(client: import('pg').PoolClient, deliveryId: string, lines: z.infer<typeof body>['lines']): Promise<string | null> {
   const codes = [...new Set(lines.map((l) => l.product))]
-  const { rows } = await client.query('select id, code from products where code = any($1::text[])', [codes])
+  const { rows } = await client.query('select id, code from products where code = any($1::text[]) and not deleted', [codes])
   const ids = new Map(rows.map((r) => [r.code as string, r.id as string]))
   const missing = codes.find((c) => !ids.has(c))
   if (missing) return missing
@@ -54,7 +54,7 @@ async function insertLines(client: import('pg').PoolClient, deliveryId: string, 
 async function shortage(client: import('pg').PoolClient, lines: z.infer<typeof body>['lines']): Promise<string | null> {
   const want = new Map<string, number>()
   for (const l of lines) want.set(l.product, (want.get(l.product) ?? 0) + l.qty)
-  const { rows } = await client.query('select code, name, stock_qty::float8 as stock from products where code = any($1::text[])', [[...want.keys()]])
+  const { rows } = await client.query('select code, name, stock_qty::float8 as stock from products where code = any($1::text[]) and not deleted', [[...want.keys()]])
   for (const r of rows as { code: string; name: string; stock: number }[]) {
     const have = Math.max(0, r.stock)
     if (have < (want.get(r.code) ?? 0)) return have <= 0 ? `${r.name} is out of stock.` : `Not enough stock of ${r.name}: only ${have} in stock.`
@@ -67,7 +67,7 @@ deliveriesRouter.get('/', read, needs(['Deliveries']), async (req, res) => {
   const p = listQuery.safeParse(req.query)
   if (!p.success) return fail(res, 400, 'BAD_REQUEST', 'Invalid page, size or filter')
   const { page, pageSize, q, status, client, from, to } = p.data
-  const where = `($1 = '' or d.code ilike $2 or c.company_name ilike $2 or d.notes ilike $2 or exists (select 1 from delivery_lines l join products pr on pr.id = l.product_id where l.delivery_id = d.id and (pr.name ilike $2 or pr.sku ilike $2)))
+  const where = `not d.deleted and ($1 = '' or d.code ilike $2 or c.company_name ilike $2 or d.notes ilike $2 or exists (select 1 from delivery_lines l join products pr on pr.id = l.product_id where l.delivery_id = d.id and (pr.name ilike $2 or pr.sku ilike $2)))
     and ($3 = '' or d.status = case $3 when 'Delivered' then 'delivered' else 'on_the_way' end) and ($4 = '' or c.code = $4)
     and ($5 = '' or d.delivery_date >= $5::date) and ($6 = '' or d.delivery_date <= $6::date)`
   const args = [q, likeOf(q), status, client, from, to]
@@ -83,7 +83,7 @@ deliveriesRouter.get('/', read, needs(['Deliveries']), async (req, res) => {
 // GET /api/deliveries/recent -> the last 120 days, for the dashboard, client profiles and invoice linking
 deliveriesRouter.get('/recent', read, needs(['Deliveries', 'Invoices', 'Payments', 'Clients', 'Dashboard', 'Financial Reports']), async (_req, res) => {
   try {
-    const { rows } = await query(`select ${COLUMNS} ${FROM} where d.delivery_date >= current_date - 120 order by d.delivery_date desc, d.code desc limit 2000`)
+    const { rows } = await query(`select ${COLUMNS} ${FROM} where not d.deleted and d.delivery_date >= current_date - 120 order by d.delivery_date desc, d.code desc limit 2000`)
     res.json({ items: rows })
   } catch (err) { dbError(res, err, 'deliveries recent') }
 })
@@ -95,7 +95,7 @@ deliveriesRouter.post('/', write, needs(['Deliveries']), async (req, res) => {
   const client = await pool.connect()
   try {
     await client.query('begin')
-    const c = await client.query("select id from clients where code = $1 and status = 'active'", [d.client])
+    const c = await client.query("select id from clients where code = $1 and status = 'active' and not deleted", [d.client])
     if (!c.rows[0]) { await client.query('rollback'); return fail(res, 400, 'BAD_CLIENT', 'Choose an active client') }
     const short = await shortage(client, d.lines)
     if (short) { await client.query('rollback'); return fail(res, 409, 'NOT_ENOUGH_STOCK', short) }
@@ -120,11 +120,11 @@ deliveriesRouter.patch('/:code', write, needs(['Deliveries']), async (req, res) 
   const client = await pool.connect()
   try {
     await client.query('begin')
-    const cur = (await client.query('select id, status, version from deliveries where code = $1 for update', [code])).rows[0]
+    const cur = (await client.query('select id, status, version from deliveries where code = $1 and not deleted for update', [code])).rows[0]
     if (!cur) { await client.query('rollback'); return fail(res, 404, 'NOT_FOUND', 'Not found') }
     if (cur.status !== 'on_the_way') { await client.query('rollback'); return fail(res, 409, 'LOCKED', 'Delivered deliveries cannot be edited.') }
     if (cur.version !== d.version) { await client.query('rollback'); return fail(res, 409, 'VERSION_CONFLICT', 'This delivery was changed by someone else. Reload and try again.') }
-    const c = await client.query("select id from clients where code = $1 and status = 'active'", [d.client])
+    const c = await client.query("select id from clients where code = $1 and status = 'active' and not deleted", [d.client])
     if (!c.rows[0]) { await client.query('rollback'); return fail(res, 400, 'BAD_CLIENT', 'Choose an active client') }
     const short = await shortage(client, d.lines)
     if (short) { await client.query('rollback'); return fail(res, 409, 'NOT_ENOUGH_STOCK', short) }
@@ -147,7 +147,7 @@ deliveriesRouter.post('/:code/deliver', write, needs(['Deliveries']), async (req
   const client = await pool.connect()
   try {
     await client.query('begin')
-    const cur = (await client.query('select d.id, d.status, d.delivery_date, c.code as client_code from deliveries d join clients c on c.id = d.client_id where d.code = $1 for update of d', [code])).rows[0]
+    const cur = (await client.query('select d.id, d.status, d.delivery_date, c.code as client_code from deliveries d join clients c on c.id = d.client_id where d.code = $1 and not d.deleted for update of d', [code])).rows[0]
     if (!cur) { await client.query('rollback'); return fail(res, 404, 'NOT_FOUND', 'Not found') }
     if (cur.status === 'delivered') { await client.query('rollback'); return fail(res, 409, 'LOCKED', 'This delivery is already delivered.') }
     const need = (await client.query('select product_id, sum(qty)::float8 as qty from delivery_lines where delivery_id = $1 group by product_id order by product_id', [cur.id])).rows
@@ -170,4 +170,19 @@ deliveriesRouter.post('/:code/deliver', write, needs(['Deliveries']), async (req
     await client.query('rollback').catch(() => undefined)
     dbError(res, err, 'deliveries deliver')
   } finally { client.release() }
+})
+
+// DELETE /api/deliveries/:code -> soft delete (deleted = true). A delivered delivery already took its goods out of stock, so it stays.
+deliveriesRouter.delete('/:code', write, needs(['Deliveries']), async (req, res) => {
+  const code = String(req.params.code)
+  try {
+    const cur = (await query('select status from deliveries where code = $1 and not deleted', [code])).rows[0]
+    if (!cur) return fail(res, 404, 'NOT_FOUND', 'Not found')
+    if (cur.status === 'delivered') return fail(res, 409, 'DELIVERED', 'A delivered delivery cannot be deleted: its goods already left the stock.')
+    // only while it is still on the way (a delivery being delivered at the same moment wins)
+    const done = await query("update deliveries set deleted = true, deleted_at = now(), deleted_by = $2 where code = $1 and not deleted and status <> 'delivered'", [code, req.user!.sub])
+    if (done.rowCount !== 1) return fail(res, 409, 'DELIVERED', 'A delivered delivery cannot be deleted: its goods already left the stock.')
+    console.log(`[deliveries] ${req.user!.code} deleted ${code}`)
+    res.json({ ok: true })
+  } catch (err) { dbError(res, err, 'deliveries delete') }
 })
