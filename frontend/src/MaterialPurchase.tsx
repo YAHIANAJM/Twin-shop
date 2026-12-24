@@ -94,7 +94,6 @@ export function PurchaseModal({ suppliers, close, saved }: { suppliers: Entry[];
         {pay === 'part' ? <Field label="Amount already paid" required><input className={control} type="number" required min="0.01" step="any" value={paidNow} onChange={(e) => setPaidNow(e.target.value)}/></Field> : <p className="self-end pb-2 text-sm text-erp-muted">{pay === 'full' ? 'Nothing left to pay.' : total > 0 ? `${cash(total)} left to pay.` : ''}</p>}
       </div>
       {pay === 'part' && total > 0 && <p className="-mt-1.5 text-sm text-erp-muted">Left to pay: <strong className="text-erp-text">{cash(Math.max(0, round(total - paid)))}</strong></p>}
-      <Field label="Notes"><textarea className={control} rows={2} maxLength={300} value={notes} onChange={(e) => setNotes(e.target.value)}/></Field>
       <div className="flex flex-wrap justify-end gap-2"><button type="button" onClick={close} className={button}>Cancel</button><button type="submit" disabled={busy} className={primary}><Icon name="check"/>{busy ? 'Saving…' : 'Save purchase'}</button></div>
     </form>
   </Modal>

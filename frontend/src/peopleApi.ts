@@ -16,6 +16,8 @@ export type SupplierPurchase = { id: string; date: string; material: string; qty
 /** What we bought from one supplier (material purchases). */
 export const supplierPurchases = (code: string) => api<{ items: SupplierPurchase[] }>(`/api/suppliers/${encodeURIComponent(code)}/purchases`).then((r) => r.items)
 export const fetchPerson = (kind: PersonKind, id: string) => listPeople(kind, { page: 1, pageSize: 1, q: id, status: '' }).then((r) => r.items.find((c) => c.id === id))
+/** One product in several colours: every colour is its own row with its own price, stock and minimum; all saved together. */
+export const createProducts = (input: Record<string, unknown>) => api<{ rows: PersonRow[] }>('/api/products/batch', { method: 'POST', body: JSON.stringify(input) }).then((r) => r.rows)
 export const createPerson = (kind: PersonKind, input: Record<string, unknown>) => api<{ row: PersonRow }>(`/api/${kind}`, { method: 'POST', body: JSON.stringify(input) }).then((r) => r.row)
 /** Soft delete: the row stays in the database marked as deleted and leaves every list. */
 export const deletePerson = (kind: PersonKind, id: string) => api<{ ok: boolean }>(`/api/${kind}/${encodeURIComponent(id)}`, { method: 'DELETE' })

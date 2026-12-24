@@ -413,6 +413,17 @@ const pairs: [string, string][] = [
   ['To time', 'À l\'heure'],
   ['Clear the filter', 'Effacer le filtre'],
   ['No action in this date and time.', 'Aucune action à cette date et heure.'],
+  ['Personal info', 'Informations personnelles'],
+  ['No colour', 'Sans couleur'],
+  ['Add another colour', 'Ajouter une autre couleur'],
+  ['Choose a colour for every line.', 'Choisissez une couleur pour chaque ligne.'],
+  ['Each colour can be added only once.', 'Chaque couleur ne peut être ajoutée qu\'une fois.'],
+  ['Enter a unit price, a quantity and a minimum stock for every colour.', 'Saisissez un prix unitaire, une quantité et un stock minimum pour chaque couleur.'],
+  ['That REF is already used with one of these colours.', 'Cette REF est déjà utilisée avec l\'une de ces couleurs.'],
+  ['Filter', 'Filtrer'],
+  ['Clear filters', 'Effacer les filtres'],
+  ['Kind', 'Genre'],
+  ['Colour', 'Couleur'],
   ['record', 'enregistrement'], ['records', 'enregistrements'], ['/ page', '/ page'],
   ['payment receipt', 'reçu de paiement'], ['Payment receipt', 'Reçu de paiement'], ['Close receipt', 'Fermer le reçu'], ['Replay print', "Rejouer l'impression"], ['Open proof of payment', 'Ouvrir la preuve de paiement'], ['Amount received', 'Montant reçu'], ['Balance due', 'Reste à payer'], ['Invoice total', 'Total de la facture'], ['PAID', 'PAYÉ'], ['PARTIAL', 'PARTIEL'], ['ITEM', 'ARTICLE'], ['AMOUNT', 'MONTANT'],
   ['Record Attendance', 'Enregistrer une présence'],
@@ -438,6 +449,7 @@ export const fr: Record<string, string> = Object.fromEntries(pairs)
 
 /** Sentences with a changing part. $1 = the part (it is translated too). */
 export const frPatterns: [RegExp, string][] = [
+  [/^Colour (\d+)$/, 'Couleur $1'],
   [/^No attendance in this week\. Switched to the week of (.+), which has some: press Calculate again\.$/, 'Aucune présence cette semaine. Passage à la semaine du $1 qui en a : appuyez de nouveau sur Calculer.'],
   [/^Overtime hours · (.+)\/h$/, 'Heures supp. · $1/h'],
   [/^No approved attendance in this week\. Switched to the week of (.+), which has some: press Calculate again\.$/, 'Aucune présence approuvée cette semaine. Passage à la semaine du $1 qui en a : appuyez de nouveau sur Calculer.'],

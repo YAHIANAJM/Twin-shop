@@ -6,7 +6,7 @@ import { day } from './erpData'
 import { createMovement } from './deliveriesApi'
 import { Field, Icon, Modal, button, control, primary } from './erpUI'
 import type { Entry } from './erpData'
-import { createPerson, updatePerson, type PersonKind, type PersonRow } from './peopleApi'
+import { createPerson, createProducts, updatePerson, type PersonKind, type PersonRow } from './peopleApi'
 
 // Add / edit a client, supplier or employee. Left: the picture (drawn from a seed: a face for clients and employees, a shop for suppliers;
 // shuffle for another one, or upload a picture). Right: the details. Saved through the API.
@@ -43,6 +43,12 @@ export default function PeopleModal({ kind, row, close, saved, adjust = false, p
   const [colors, setColors] = useState(Boolean(row?.color))
   const [overtime, setOvertime] = useState(Boolean(row?.hasOvertime)) // employee: works overtime shifts
   const [color, setColor] = useState<{ name: string; hex: string } | null>(row?.color ? { name: String(row.color), hex: String(row.colorHex || '#9AA0A6') } : null)
+  // a NEW product in several colours: one line per colour, each with its own unit price, quantity and minimum stock (alert, 10 unless changed)
+  type Variant = { color: { name: string; hex: string } | null; price: string; stock: string; minimum: string }
+  const blank = (): Variant => ({ color: null, price: '', stock: '0', minimum: '10' })
+  const [variants, setVariants] = useState<Variant[]>([blank()])
+  const multi = kind === 'products' && colors && !row && !old
+  const setVariant = (i: number, patch: Partial<Variant>) => setVariants((vs) => vs.map((x, j) => j === i ? { ...x, ...patch } : x))
   const draw = kind === 'suppliers' ? () => supplierAvatar : kind === 'products' ? shapesFor : kind === 'clients' ? () => clientAvatar : avatarFor
 
   async function onFile(file?: File) {
@@ -64,9 +70,20 @@ export default function PeopleModal({ kind, row, close, saved, adjust = false, p
       } catch (e) { setError(e instanceof ApiError ? e.message : 'Could not save. Check your connection and try again.'); setBusy(false) }
       return
     }
+    if (multi) {
+      if (variants.some((x) => !x.color)) return setError('Choose a colour for every line.')
+      if (new Set(variants.map((x) => x.color!.hex.toLowerCase())).size !== variants.length) return setError('Each colour can be added only once.')
+      if (variants.some((x) => x.price === '' || !(Number(x.price) >= 0) || !(Number(x.stock) >= 0) || !(Number(x.minimum) >= 0))) return setError('Enter a unit price, a quantity and a minimum stock for every colour.')
+      setBusy(true); setError('')
+      try {
+        const rows = await createProducts({ name: v('name'), sku: v('sku'), unit: 'Piece', status: v('status'), avatarSeed: seed, avatarImage: image, variants: variants.map((x) => ({ color: x.color!.name, colorHex: x.color!.hex, price: Number(x.price), stock: Number(x.stock), minimum: Number(x.minimum) })) })
+        rows.forEach((r) => saved(r, true))
+      } catch (e) { setError(e instanceof ApiError ? e.message : 'Could not save. Check your connection and try again.'); setBusy(false) }
+      return
+    }
     if (kind === 'products' && colors && !color) return setError('Choose a colour, or switch colours off.')
     const input: Record<string, unknown> = kind === 'products'
-      ? { color: colors ? color?.name : null, colorHex: colors ? color?.hex : null, name: v('name'), sku: v('sku'), price: Number(v('price')), unit: 'Piece', status: v('status'), stock: Number(v('stock')), minimum: Number(v('minimum') || 0), description: v('description') }
+      ? { color: colors ? color?.name : null, colorHex: colors ? color?.hex : null, name: v('name'), sku: v('sku'), price: Number(v('price')), unit: 'Piece', status: v('status'), stock: Number(v('stock')), minimum: Number(v('minimum') || 10) }
       : kind === 'employees'
       ? { name: v('name'), cin: v('cin'), phone: v('phone'), position: v('position'), date: v('date'), rate: Number(v('rate')), status: v('status'), hasOvertime: overtime, overtimeHours: overtime ? Number(v('overtimeHours') || 0) : 0, overtimeRate: overtime ? Number(v('overtimeRate') || 0) : 0 }
       : { name: v('name'), contact: v('contact'), phone: v('phone'), address: v('address'), status: v('status') }
@@ -111,7 +128,22 @@ export default function PeopleModal({ kind, row, close, saved, adjust = false, p
                 <span>Accept colors</span>
                 <button type="button" role="switch" aria-checked={colors} aria-label="Accept colors" onClick={() => setColors((v) => !v)} className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${colors ? 'bg-erp-action' : 'bg-[#d4d4d4]'}`}><span className={`absolute top-0.5 size-5 rounded-full bg-white shadow transition-all ${colors ? 'start-[1.375rem]' : 'start-0.5'}`}/></button>
               </label>
-              {colors && <div className="grid gap-2">
+              {multi && <div className="grid gap-3">
+                {variants.map((x, i) => <div key={i} className="grid gap-2.5 rounded-xl border border-erp-line p-3">
+                  <div className="flex items-center justify-between gap-2"><p className="text-sm font-semibold">Colour {i + 1}{x.color ? <span className="ms-2 font-normal text-erp-muted">{x.color.name}</span> : null}</p>{variants.length > 1 && <button type="button" aria-label={`Remove colour ${i + 1}`} title="Remove" onClick={() => setVariants((vs) => vs.filter((_, j) => j !== i))} className="grid size-8 place-items-center rounded-lg text-erp-muted hover:bg-[#fcebed] hover:text-[#b3261e]"><Icon name="trash" className="size-4"/></button>}</div>
+                  <div className="flex flex-wrap gap-2">
+                    {COLORS.map(([name, hex]) => <button key={name} type="button" title={name} aria-label={name} aria-pressed={x.color?.hex === hex} onClick={() => setVariant(i, { color: { name, hex } })} className={`size-7 rounded-full border border-erp-line ${x.color?.hex === hex ? 'ring-2 ring-erp-primary ring-offset-2' : ''}`} style={{ background: hex }}/>)}
+                    <label title="Other colour" className="relative grid size-7 cursor-pointer place-items-center overflow-hidden rounded-full border border-dashed border-erp-muted text-erp-muted"><Icon name="plus" className="size-4"/><input type="color" aria-label="Other colour" className="absolute inset-0 cursor-pointer opacity-0" value={x.color?.hex ?? '#9AA0A6'} onChange={(e) => setVariant(i, { color: { name: e.target.value.toUpperCase(), hex: e.target.value.toUpperCase() } })}/></label>
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <Field label="Unit price" required><input className={control} type="number" required min="0" step=".01" value={x.price} onChange={(e) => setVariant(i, { price: e.target.value })}/></Field>
+                    <Field label="Quantity in stock" required><input className={control} type="number" required min="0" step="1" value={x.stock} onChange={(e) => setVariant(i, { stock: e.target.value })}/></Field>
+                    <Field label="Minimum stock (alert)" required><input className={control} type="number" required min="0" step="1" value={x.minimum} onChange={(e) => setVariant(i, { minimum: e.target.value })}/></Field>
+                  </div>
+                </div>)}
+                <button type="button" className={`${button} justify-self-start`} onClick={() => setVariants((vs) => [...vs, blank()])}><Icon name="plus" className="size-4"/>Add another colour</button>
+              </div>}
+              {colors && !multi && <div className="grid gap-2">
                 <div className="flex flex-wrap gap-2">
                   {COLORS.map(([name, hex]) => <button key={name} type="button" title={name} aria-label={name} aria-pressed={color?.hex === hex} onClick={() => setColor({ name, hex })} className={`size-8 rounded-full border border-erp-line ${color?.hex === hex ? 'ring-2 ring-erp-primary ring-offset-2' : ''}`} style={{ background: hex }}/>)}
                   <label title="Other colour" className="relative grid size-8 cursor-pointer place-items-center overflow-hidden rounded-full border border-dashed border-erp-muted text-erp-muted"><Icon name="plus" className="size-4"/><input type="color" aria-label="Other colour" className="absolute inset-0 cursor-pointer opacity-0" value={color?.hex ?? '#9AA0A6'} onChange={(e) => setColor({ name: e.target.value.toUpperCase(), hex: e.target.value.toUpperCase() })}/></label>
@@ -122,12 +154,11 @@ export default function PeopleModal({ kind, row, close, saved, adjust = false, p
             </div>
             <div className="grid gap-3.5 sm:grid-cols-2">
               {text('sku', 'REF', true)}
-              {text('price', 'Unit price', true, 'number', { min: 0, step: '.01', defaultValue: String(row?.price ?? '') })}
-              {text('stock', 'Quantity in stock', true, 'number', { min: 0, step: '1', defaultValue: String(row?.stock ?? 0) })}
-              {text('minimum', 'Minimum stock (alert)', false, 'number', { min: 0, step: '1', defaultValue: String(row?.minimum ?? 0) })}
+              {!multi && text('price', 'Unit price', true, 'number', { min: 0, step: '.01', defaultValue: String(row?.price ?? '') })}
+              {!multi && text('stock', 'Quantity in stock', true, 'number', { min: 0, step: '1', defaultValue: String(row?.stock ?? 0) })}
+              {!multi && text('minimum', 'Minimum stock (alert)', false, 'number', { min: 0, step: '1', defaultValue: String(row?.minimum ?? 10) })}
               {statusField}
             </div>
-            {text('description', 'Description', false)}
           </> : kind === 'employees' ? <>
             {text('name', 'Full name', true)}
             <div className="grid gap-3.5 sm:grid-cols-2">

@@ -96,26 +96,53 @@ export const Bone = ({ className = '' }: { className?: string }) => <span aria-h
 export function PagerSkeleton() {
   return <div className="flex items-center gap-5"><Bone className="h-4 w-20"/><Bone className="h-7 w-28"/></div>
 }
-export type Column = { key: string; label: string; type?: 'cash' | 'date' | 'badge' }
-export function Table({ name, rows, columns, action, compact = false, avatar, server, menu, toolbar, remove }: { remove?: (row: Entry) => void; toolbar?: ReactNode; name: string; rows: Entry[]; columns: Column[]; compact?: boolean; avatar?: 'clients' | 'suppliers' | 'employees' | 'products'; server?: ServerPaging; menu?: (row: Entry) => { label: string; icon: string; run: () => void; danger?: boolean }[]; action?: (row: Entry) => void }) {
+export type Column = { key: string; label: string; type?: 'cash' | 'date' | 'badge' | 'color' }
+/** An extra filter of a list: a drop-down of the values the page holds (or the given options). With `value` + `onChange` it is driven from outside (a server-side filter). */
+export type TableFilter = { key: string; label: string; options?: [string, string][]; value?: string; onChange?: (v: string) => void }
+
+/** The "Filter" button of a list: one panel with the status and every other way this page can be narrowed (client, product, type ...). */
+function FilterMenu({ filters, count, clear }: { filters: { label: string; value: string; options: [string, string][]; set: (v: string) => void }[]; count: number; clear: () => void }) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const off = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false) }
+    document.addEventListener('mousedown', off); return () => document.removeEventListener('mousedown', off)
+  }, [open])
+  return <div ref={ref} className="relative">
+    <button type="button" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((v) => !v)} className={`${control} !flex !w-auto items-center gap-2 ${count ? 'border-erp-primary' : ''}`}><Icon name="filter" className="size-4"/>Filter{count > 0 && <span className="grid min-w-5 place-items-center rounded-full bg-erp-action px-1.5 text-xs font-semibold text-erp-on-action">{count}</span>}</button>
+    {open && <div role="dialog" aria-label="Filter" className="absolute end-0 top-full z-30 mt-2 grid w-72 max-w-[85vw] gap-3 rounded-2xl border border-erp-line bg-white p-4 shadow-xl">
+      {filters.map((f) => <label key={f.label} className="grid gap-1 text-xs font-medium text-erp-muted">{f.label}<select className={`${control} !text-erp-text`} value={f.value} onChange={(e) => f.set(e.target.value)}><option value="">All</option>{f.options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>)}
+      <div className="flex justify-between gap-2"><button type="button" className="text-sm font-medium underline disabled:opacity-40" disabled={!count} onClick={clear}>Clear filters</button><button type="button" className={`${button} !min-h-8`} onClick={() => setOpen(false)}>Done</button></div>
+    </div>}
+  </div>
+}
+export function Table({ name, rows, columns, action, compact = false, avatar, server, menu, toolbar, remove, filters = [] }: { filters?: TableFilter[]; remove?: (row: Entry) => void; toolbar?: ReactNode; name: string; rows: Entry[]; columns: Column[]; compact?: boolean; avatar?: 'clients' | 'suppliers' | 'employees' | 'products'; server?: ServerPaging; menu?: (row: Entry) => { label: string; icon: string; run: () => void; danger?: boolean }[]; action?: (row: Entry) => void }) {
   const [query, setQuery] = useState(server?.query ?? '')
   const [filter, setFilter] = useState(server?.filter ?? '')
   const [sort, setSort] = useState<{ key: string; reverse: boolean }>()
+  const [extra, setExtra] = useState<Record<string, string>>({}) // the values of the extra filters that work on the rows of this page
   const [page, setPage] = useState(1)
   const [size, setSize] = useState(8)
   const acts = !!(action || remove)
   const filterKey = columns.find((c) => c.type === 'badge')?.key ?? columns[1]?.key
   const choices = server?.choices ?? [...new Set(rows.map((r) => String(r[filterKey] ?? '')).filter(Boolean))]
-  const matches = server ? [...rows] : rows.filter((r) => (!filter || r[filterKey] === filter) && columns.some((c) => String(r[c.key] ?? '').toLowerCase().includes(query.trim().toLowerCase())))
+  const inExtra = (r: Entry) => filters.every((f) => f.onChange || !extra[f.key] || String(r[f.key] ?? '') === extra[f.key])
+  const matches = server ? [...rows] : rows.filter((r) => (!filter || r[filterKey] === filter) && inExtra(r) && columns.some((c) => String(r[c.key] ?? '').toLowerCase().includes(query.trim().toLowerCase())))
   if (sort) matches.sort((a, b) => (typeof a[sort.key] === 'number' && typeof b[sort.key] === 'number' ? Number(a[sort.key]) - Number(b[sort.key]) : String(a[sort.key] ?? '').localeCompare(String(b[sort.key] ?? ''))) * (sort.reverse ? -1 : 1))
   const count = server ? server.total : matches.length
+  const panel = [
+    ...(choices.length ? [{ label: 'Status', value: filter, options: choices.map((o) => [o, o] as [string, string]), set: (v: string) => { setFilter(v); setPage(1); server?.onFilter(v) } }] : []),
+    ...filters.map((f) => ({ label: f.label, value: f.onChange ? f.value ?? '' : extra[f.key] ?? '', options: f.options ?? [...new Set(rows.map((r) => String(r[f.key] ?? '')).filter(Boolean))].sort().map((o) => [o, o] as [string, string]), set: (v: string) => { if (f.onChange) f.onChange(v); else { setExtra((x) => ({ ...x, [f.key]: v })); setPage(1) } } })),
+  ].filter((f) => f.options.length > 0 || f.value)
+  const activeFilters = panel.filter((f) => f.value).length
   const pageSize = server ? server.size : size
   const pages = Math.max(1, Math.ceil(count / pageSize))
   const active = Math.min(server ? server.page : page, pages)
   return <section className={`min-w-0 ${compact ? '' : card} ${server?.loading ? 'opacity-70' : ''}`} aria-label={name} aria-busy={server?.loading}>
     {!compact && <div className="flex flex-wrap items-center gap-2 border-b border-erp-line p-3.5">
       <label className="relative min-w-0 grow basis-48"><Icon name="search" className="absolute top-3.5 start-3 size-4 text-erp-muted"/><input aria-label={`Search ${name}`} placeholder={`Search ${name.toLowerCase()}…`} className={`${control} ps-9`} value={query} onChange={(e) => { setQuery(e.target.value); setPage(1); server?.onQuery(e.target.value) }}/></label>
-      {choices.length > 0 && <select aria-label={`Filter ${name}`} className={`${control} !w-auto max-w-full`} value={filter} onChange={(e) => { setFilter(e.target.value); setPage(1); server?.onFilter(e.target.value) }}><option value="">{server?.allLabel ?? `All ${columns.find((c) => c.key === filterKey)?.label.toLowerCase()}`}</option>{choices.map((option) => <option key={option}>{option}</option>)}</select>}
+      {panel.length > 0 && <FilterMenu filters={panel} count={activeFilters} clear={() => { panel.forEach((f) => f.set('')); setExtra({}) }}/>}
       {toolbar}
     </div>}
     <div className="relative overflow-x-auto" tabIndex={0} role="region" aria-label={`${name} table`}>
@@ -123,7 +150,7 @@ export function Table({ name, rows, columns, action, compact = false, avatar, se
         <thead className="bg-erp-bg/60 text-erp-muted"><tr>{columns.map((c) => <th key={c.key} scope="col" aria-sort={sort?.key === c.key ? sort.reverse ? 'descending' : 'ascending' : undefined} className="whitespace-nowrap px-4 font-medium"><button type="button" className="flex min-h-11 items-center gap-1 text-start hover:text-erp-primary" onClick={() => { setSort({ key: c.key, reverse: sort?.key === c.key ? !sort.reverse : false }); setPage(1) }}>{c.label}{sort?.key === c.key && <Icon name="down" className={`size-3.5 ${sort.reverse ? '' : 'rotate-180'}`}/>}</button></th>)}{acts && <th scope="col" className="px-3"><span className="sr-only">Actions</span></th>}</tr></thead>
         <tbody>{server?.skeleton ? Array.from({ length: 8 }, (_, i) => <tr key={i} className="border-t border-erp-line" aria-hidden="true">{columns.map((c, j) => <td key={c.key} className="px-4 py-3.5">{avatar && c.key === 'name' ? <span className="flex items-center gap-2.5"><Bone className="size-8 shrink-0 rounded-full"/><Bone className="h-4 w-28"/></span> : <Bone className={`h-4 ${j === 0 ? 'w-16' : c.type === 'badge' ? 'w-16 rounded-full' : j % 3 === 0 ? 'w-24' : 'w-32'}`}/>}</td>)}{acts && <td className="px-2"><Bone className="mx-auto size-6"/></td>}</tr>) : (compact || server ? matches : matches.slice((active - 1) * pageSize, active * pageSize)).map((r) => <tr key={r.id} className="border-t border-erp-line hover:bg-erp-bg/50">
           {columns.map((c, i) => <td key={c.key} className={`px-4 py-2.5 ${c.type || i === 0 ? 'whitespace-nowrap' : ''} ${i === 0 ? 'font-semibold text-erp-primary' : ''}`}>
-            {avatar && c.key === 'name' ? <span className="flex items-center gap-2.5"><img src={personPicture(r, avatar)} alt="" className="size-8 shrink-0 rounded-full object-cover"/>{none(r[c.key])}</span> : c.type === 'badge' ? <Badge value={String(none(r[c.key]))}/> : c.type === 'cash' ? cash(Number(r[c.key]) || 0) : c.type === 'date' ? pretty(String(r[c.key] ?? '')) : none(r[c.key])}
+            {avatar && c.key === 'name' ? <span className="flex items-center gap-2.5"><img src={personPicture(r, avatar)} alt="" className="size-8 shrink-0 rounded-full object-cover"/>{none(r[c.key])}</span> : c.type === 'color' ? (r.color ? <span className="inline-flex items-center gap-2"><i className="size-4 shrink-0 rounded-full border border-black/15" style={{ background: String(r.colorHex || '#9AA0A6') }}/>{String(r.color).startsWith('#') ? null : String(r.color)}</span> : <span className="text-erp-muted">No colour</span>) : c.type === 'badge' ? <Badge value={String(none(r[c.key]))}/> : c.type === 'cash' ? cash(Number(r[c.key]) || 0) : c.type === 'date' ? pretty(String(r[c.key] ?? '')) : none(r[c.key])}
           </td>)}
           {acts && <td className="whitespace-nowrap px-2">{remove && <button type="button" className={`${flat} hover:!text-[#b3261e]`} aria-label={`Delete ${r.id}`} title="Delete" onClick={() => remove(r)}><Icon name="trash"/></button>}{action && (menu && !compact ? <RowMenu items={menu(r)} label={`Actions for ${r.id}`}/> : <button type="button" className={flat} aria-label={`Open ${r.id}`} onClick={() => action(r)}><Icon name={compact ? 'right' : 'more'}/></button>)}</td>}
         </tr>)}
@@ -155,7 +182,7 @@ export function Drawer({ close, header, footer, aside, children }: { close: () =
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => { ref.current?.showModal(); ref.current?.focus() }, [])
   return <dialog ref={ref} onCancel={close} onClick={(e) => { if (e.target === ref.current) close() }} aria-label="Details" tabIndex={-1} className="erp-drawer outline-none fixed inset-y-0 start-auto end-0 m-0 h-dvh max-h-none w-[min(100vw,48rem)] max-w-none overflow-visible border-0 bg-transparent p-0 text-erp-text sm:my-3 sm:me-3 sm:h-[calc(100dvh-1.5rem)]">
-    {aside && <div className="absolute end-full top-[89px] me-3 hidden xl:block">{aside}</div>}
+    {aside && <div className="absolute end-full top-0 me-3 hidden xl:block">{aside}</div>}
     <div className="flex h-full flex-col overflow-hidden bg-white shadow-2xl sm:rounded-2xl">
       <div className="flex items-center gap-3 border-b border-erp-line p-5">{header}<button type="button" onClick={close} className="grid size-8 shrink-0 place-items-center rounded-full bg-[#2B2B2B] text-white transition-colors hover:bg-[#1A1A1A]" aria-label="Close details"><Icon name="close" className="size-4"/></button></div>
       <div className="erp-drawer-body min-h-0 grow overflow-y-auto px-6 py-4">{children}</div>

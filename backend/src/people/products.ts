@@ -72,27 +72,62 @@ productsRouter.get('/lookup', read, needs(['Products', 'Deliveries', 'Invoices',
 
 const one = async (code: string) => (await query(`select ${COLUMNS} from products p where p.code = $1 and not p.deleted`, [code])).rows[0]
 
+type Tx = { query: (text: string, params?: unknown[]) => Promise<{ rows: { id: string; code: string }[] }> }
+type NewProduct = z.infer<typeof body> & { supplier?: string }
+/** Inserts one product row (+ its opening stock movement and supplier link) inside the caller's transaction. */
+async function insertProduct(client: Tx, d: NewProduct, userId: string) {
+  const ins = await client.query(
+    `insert into products (sku, name, category_text, unit, selling_price, status, min_stock, reserved, description, avatar_seed, avatar_image, stage, accepted_at, created_by, stock_qty, base_name, color, color_hex)
+     values ($1,$2,$3,$4,$5,lower($6)::record_status,$7,$8,nullif($9,''),$10,$11,'accepted',now(),$12,$13,$14,$15,$16) returning id, code`,
+    [d.sku, colored(d.name, d.color), d.category ?? null, d.unit, d.price, d.status, d.minimum ?? 10, d.reserved ?? 0, d.description, d.avatarSeed ?? null, d.avatarImage ?? null, userId, d.stock ?? 0, d.name, d.color ?? null, d.color ? d.colorHex ?? null : null])
+  if (d.stock) await client.query("insert into stock_movements (product_id, qty, type, reference, created_by) values ($1,$2,'Adjustment in','Opening stock',$3)", [ins.rows[0].id, d.stock, userId])
+  if (d.supplier) await client.query('insert into product_suppliers (product_id, supplier_id) select $1, id from suppliers where code = $2 and not deleted', [ins.rows[0].id, d.supplier])
+  return ins.rows[0]
+}
+
 // POST /api/products   (+ optional `supplier`: the code of one supplier to assign at once; none is fine)
 productsRouter.post('/', write, needs(['Products']), async (req, res) => {
   const b = body.extend({ supplier: text(30).optional() }).safeParse(req.body)
   if (!b.success) return fail(res, 400, 'BAD_REQUEST', BAD)
-  const d = b.data
   const client = await pool.connect()
   try {
     await client.query('begin')
-    const ins = await client.query(
-      `insert into products (sku, name, category_text, unit, selling_price, status, min_stock, reserved, description, avatar_seed, avatar_image, stage, accepted_at, created_by, stock_qty, base_name, color, color_hex)
-       values ($1,$2,$3,$4,$5,lower($6)::record_status,$7,$8,nullif($9,''),$10,$11,'accepted',now(),$12,$13,$14,$15,$16) returning id, code`,
-      [d.sku, colored(d.name, d.color), d.category ?? null, d.unit, d.price, d.status, d.minimum ?? 0, d.reserved ?? 0, d.description, d.avatarSeed ?? null, d.avatarImage ?? null, req.user!.sub, d.stock ?? 0, d.name, d.color ?? null, d.color ? d.colorHex ?? null : null])
-    if (d.stock) await client.query("insert into stock_movements (product_id, qty, type, reference, created_by) values ($1,$2,'Adjustment in','Opening stock',$3)", [ins.rows[0].id, d.stock, req.user!.sub])
-    if (d.supplier) await client.query('insert into product_suppliers (product_id, supplier_id) select $1, id from suppliers where code = $2 and not deleted', [ins.rows[0].id, d.supplier])
+    const made = await insertProduct(client, b.data, req.user!.sub)
     await client.query('commit')
-    console.log(`[products] ${req.user!.code} created ${ins.rows[0].code}`)
-    res.status(201).json({ row: await one(ins.rows[0].code) })
+    console.log(`[products] ${req.user!.code} created ${made.code}`)
+    res.status(201).json({ row: await one(made.code) })
   } catch (err) {
     await client.query('rollback').catch(() => undefined)
     if (isDuplicate(err)) return fail(res, 409, 'SKU_TAKEN', SKU_TAKEN)
     dbError(res, err, 'products create')
+  } finally { client.release() }
+})
+
+// POST /api/products/batch   one product in several colours: each colour is its own row with its own price, stock and minimum, all saved together or not at all
+const variant = z.object({
+  color: text(40).min(1),
+  colorHex: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional(),
+  price: z.number().min(0).max(10_000_000),
+  stock: z.number().min(0).max(10_000_000).default(0),
+  minimum: z.number().min(0).max(10_000_000).default(10),
+})
+productsRouter.post('/batch', write, needs(['Products']), async (req, res) => {
+  const b = body.omit({ price: true, stock: true, minimum: true, color: true, colorHex: true }).extend({ supplier: text(30).optional(), variants: z.array(variant).min(1).max(20) }).safeParse(req.body)
+  if (!b.success) return fail(res, 400, 'BAD_REQUEST', BAD)
+  const { variants, ...common } = b.data
+  if (new Set(variants.map((v) => v.color.toLowerCase())).size !== variants.length) return fail(res, 400, 'BAD_REQUEST', 'Each colour can be added only once.')
+  const client = await pool.connect()
+  try {
+    await client.query('begin')
+    const codes: string[] = []
+    for (const v of variants) codes.push((await insertProduct(client, { ...common, ...v }, req.user!.sub)).code)
+    await client.query('commit')
+    console.log(`[products] ${req.user!.code} created ${codes.join(', ')} (${variants.length} colours of one product)`)
+    res.status(201).json({ rows: await Promise.all(codes.map(one)) })
+  } catch (err) {
+    await client.query('rollback').catch(() => undefined)
+    if (isDuplicate(err)) return fail(res, 409, 'SKU_TAKEN', 'That REF is already used with one of these colours.')
+    dbError(res, err, 'products batch create')
   } finally { client.release() }
 })
 

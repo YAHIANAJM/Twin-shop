@@ -129,14 +129,13 @@ export default function Editor({ store, edit, close, commit, workspace = 'Twin S
       <button type="button" className={`${button} w-fit`} onClick={() => setLines((prior) => [...prior,{product:'',qty:1,price:0}])}><Icon name="plus"/>Add product</button>
     </fieldset>
     {grid(<>{field('Discount (%)', <input className={control} type="number" min="0" max="100" step=".01" value={discount} onChange={(e) => setDiscount(Number(e.target.value))}/>)}<div className="rounded-lg bg-erp-bg p-2.5 text-sm">Delivery total <strong className="block text-xl">{cash(total)}</strong></div></>)}
-    {field('Notes', <textarea className={control} name="notes" defaultValue={note?.notes} rows={2}/>)}<p className="text-sm text-erp-muted">The delivery opens now. When the goods are handed over, mark it as delivered from its details: the stock goes out at that moment. This is not proof of payment.</p>
+    <p className="text-sm text-erp-muted">The delivery opens now. When the goods are handed over, mark it as delivered from its details: the stock goes out at that moment. This is not proof of payment.</p>
   </>
   else if (key === 'invoices' && scan) fields = <>
     {partySelect(store.clients, 'Client')}
     <div className="grid grid-cols-2 gap-3">
       {field('Date', <input className={control} name="date" type="date" required value={issue} onChange={(e) => setIssue(e.target.value)}/>)}{field('Due date', <input className={control} name="due" type="date" required value={due} onChange={(e) => setDue(e.target.value)}/>)}</div>
     {field('Invoice total', <input className={control} type="number" required min="0.01" step=".01" value={scanTotal} onChange={(e) => setScanTotal(e.target.value)}/>)}
-    {field('Notes', <textarea className={control} name="notes" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)}/>)}
     <UploadTile wide file={file} onFile={setFile} preview={preview} label="Scanned invoice" hint="Photo, scan or PDF of the paper invoice"/>
   </>
   else if (key === 'invoices') fields = <>
@@ -157,7 +156,6 @@ export default function Editor({ store, edit, close, commit, workspace = 'Twin S
         <button type="button" className={`${button} w-fit`} onClick={() => setItems((prior) => [...prior,{description:'',qty:1,price:0}])}><Icon name="plus"/>Add item</button>
         <p className="text-sm">Invoice total: <strong>{cash(itemsTotal)}</strong></p>
       </fieldset>}
-    {field('Notes', <textarea className={control} name="notes" rows={3} placeholder="e.g. Pay by bank transfer within 14 days." value={notes} onChange={(e) => setNotes(e.target.value)}/>)}
   </>
   else if (key === 'payments') fields = <>
     {field('Client', <select required className={control} value={party} onChange={(e) => { setParty(e.target.value); setBillId('') }}>{option('', 'Select a client')}{store.clients.map((c) => option(c.id, String(c.name)))}</select>)}
@@ -168,7 +166,6 @@ export default function Editor({ store, edit, close, commit, workspace = 'Twin S
       <div className="grid content-start gap-3">{field('Payment method', <select className={control} name="method" value={payMethod} onChange={(e) => setPayMethod(e.target.value)}>{methods.map((m) => option(m,m))}</select>)}{field('Reference number', <input className={control} name="reference" value={payRef} onChange={(e) => setPayRef(e.target.value)}/>)}</div>
     </div>
     <div className="grid grid-cols-2 gap-3">{field('Date', <input className={control} name="date" type="date" required value={payDate} onChange={(e) => setPayDate(e.target.value)}/>)}{field('Payment amount', <input className={control} name="total" type="number" required min="0.01" step=".01" value={payAmount} onChange={(e) => setPayAmount(e.target.value)}/>)}</div>
-    {field('Notes', <textarea name="notes" className={control} rows={2} value={payNotes} onChange={(e) => setPayNotes(e.target.value)}/>)}
   </>
   else if (key === 'movements') fields = <>
     {grid(<>{field('Movement type', <select className={control} value={kind} onChange={(e) => setKind(e.target.value)}>{['Purchase receipt','Stock out','Adjustment in','Adjustment out'].map((n) => option(n,n))}</select>)}{related('product','Product',store.products,false,edit.party)}{field('Quantity',<input type="number" required min="1" step="1" className={control} value={qty || ''} onChange={(e) => setQty(Number(e.target.value))}/>)}{dateInput()}</>)}
@@ -176,8 +173,8 @@ export default function Editor({ store, edit, close, commit, workspace = 'Twin S
     <p className="text-sm text-erp-muted">Saving confirms this movement and updates stock. Each confirmed movement remains in the audit history.</p>
   </>
   else if (key === 'clients' || key === 'suppliers') fields = <>{text('name','Company name',true)}{grid(<>{text('contact','Contact person',true)}{text('phone','Phone',false,'tel')}{text('address','Address')}{select('status','Status',['Active','Inactive'])}</>)}</>
-  else if (key === 'products') fields = <>{grid(<>{text('name','Product name',true)}{text('sku','REF',true)}{related('category','Category',store.categories)}{related('supplier','Supplier',store.suppliers,true)}{number('cost','Purchase price')}{number('price','Selling price')}{select('unit','Unit',['Piece','Meter','Roll','Box','Kilogram'])}{select('status','Status',['Active','Inactive'])}{number('minimum','Minimum stock',old('minimum') || 0,0,'1')}{number('reserved','Reserved stock',old('reserved') || 0,0,'1')}</>)}{text('description','Description')}{attachment('Product image (optional)','image/*')}{preview && <img src={preview} alt="Selected product image" className="size-20 rounded-lg object-cover" onError={(e) => {e.currentTarget.hidden = true}}/>}</>
-  else if (key === 'expenses') fields = <>{text('description','Description',true)}{grid(<>{select('category','Category',expenseCategories)}{number('total','Amount',old('total'),0.01)}{dateInput()}{select('method','Payment method',methods)}{select('status','Payment status',['Paid','Unpaid'])}</>)}{attachment('Receipt attachment (optional)')}</>
+  else if (key === 'products') fields = <>{grid(<>{text('name','Product name',true)}{text('sku','REF',true)}{related('category','Category',store.categories)}{related('supplier','Supplier',store.suppliers,true)}{number('cost','Purchase price')}{number('price','Selling price')}{select('unit','Unit',['Piece','Meter','Roll','Box','Kilogram'])}{select('status','Status',['Active','Inactive'])}{number('minimum','Minimum stock',old('minimum') || 0,0,'1')}{number('reserved','Reserved stock',old('reserved') || 0,0,'1')}</>)}{attachment('Product image (optional)','image/*')}{preview && <img src={preview} alt="Selected product image" className="size-20 rounded-lg object-cover" onError={(e) => {e.currentTarget.hidden = true}}/>}</>
+  else if (key === 'expenses') fields = <>{grid(<>{select('category','Category',expenseCategories)}{number('total','Amount',old('total'),0.01)}{dateInput()}{select('method','Payment method',methods)}{select('status','Payment status',['Paid','Unpaid'])}</>)}{attachment('Receipt attachment (optional)')}</>
   else if (key === 'employees') fields = <>{text('name','Full name',true)}{grid(<>{text('cin','CIN (national ID card)',true)}{text('phone','Phone',false,'tel')}{text('position','Position',true)}{dateInput('date','Employment date')}{number('rate','Salary per day (DH)')}{select('status','Status',['Active','Inactive'])}</>)}{attachment('Employee document (optional)')}</>
   else if (key === 'attendance') fields = <>
     {edit.bulk ? <>
@@ -202,7 +199,7 @@ export default function Editor({ store, edit, close, commit, workspace = 'Twin S
   </>
   else if (key === 'payroll') fields = <>{grid(<>{number('overtime','Overtime pay')}{number('bonus','Bonuses')}{number('deduction','Deductions')}</>)}</>
   else if (key === 'users') fields = <>{text('name','Full name',true)}{text('email','Email',true,'email')}{select('role','Role',roles)}{select('status','Status',['Active','Inactive'])}</>
-  else fields = <>{text('name','Category name',true)}{text('description','Description')}</>
+  else fields = <>{text('name','Category name',true)}</>
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()

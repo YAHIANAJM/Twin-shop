@@ -414,6 +414,17 @@ const pairs: [string, string][] = [
   ['To time', 'إلى الساعة'],
   ['Clear the filter', 'مسح التصفية'],
   ['No action in this date and time.', 'لا يوجد إجراء في هذا التاريخ والوقت.'],
+  ['Personal info', 'المعلومات الشخصية'],
+  ['No colour', 'بدون لون'],
+  ['Add another colour', 'إضافة لون آخر'],
+  ['Choose a colour for every line.', 'اختر لونا لكل سطر.'],
+  ['Each colour can be added only once.', 'يمكن إضافة كل لون مرة واحدة فقط.'],
+  ['Enter a unit price, a quantity and a minimum stock for every colour.', 'أدخل سعر الوحدة والكمية والحد الأدنى للمخزون لكل لون.'],
+  ['That REF is already used with one of these colours.', 'هذا المرجع مستعمل بالفعل مع أحد هذه الألوان.'],
+  ['Filter', 'تصفية'],
+  ['Clear filters', 'مسح التصفية'],
+  ['Kind', 'النوع'],
+  ['Colour', 'اللون'],
   ['record', 'سجل'], ['records', 'سجلات'], ['/ page', '/ صفحة'],
   ['payment receipt', 'إيصال الأداء'], ['Payment receipt', 'إيصال الأداء'], ['Close receipt', 'إغلاق الإيصال'], ['Replay print', 'إعادة الطباعة'], ['Open proof of payment', 'فتح إثبات الأداء'], ['Amount received', 'المبلغ المستلم'], ['Balance due', 'المتبقي'], ['Invoice total', 'مجموع الفاتورة'], ['PAID', 'مدفوع'], ['PARTIAL', 'جزئي'], ['ITEM', 'البند'], ['AMOUNT', 'المبلغ'],
   ['Record Attendance', 'تسجيل الحضور'],
@@ -439,6 +450,7 @@ export const ar: Record<string, string> = Object.fromEntries(pairs)
 
 /** Sentences with a changing part. $1 = the part (it is translated too). */
 export const arPatterns: [RegExp, string][] = [
+  [/^Colour (\d+)$/, 'اللون $1'],
   [/^No attendance in this week\. Switched to the week of (.+), which has some: press Calculate again\.$/, 'لا يوجد حضور في هذا الأسبوع. تم الانتقال إلى أسبوع $1 الذي يحتوي على حضور: اضغط «حساب» مرة أخرى.'],
   [/^Overtime hours · (.+)\/h$/, 'الساعات الإضافية · $1/س'],
   [/^No approved attendance in this week\. Switched to the week of (.+), which has some: press Calculate again\.$/, 'لا يوجد حضور معتمد في هذا الأسبوع. تم الانتقال إلى أسبوع $1 الذي يحتوي على حضور معتمد: اضغط «حساب» مرة أخرى.'],
