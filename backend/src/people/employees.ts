@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { allowedPages } from '../assistant/access'
 import { authenticateToken } from '../auth/middleware'
 import { query } from '../db/pool'
-import { avatarImage, dbError, fail, likeOf, listQuery, needs, readLimit, softDelete, text, writeLimit } from './parties'
+import { avatarImage, conditions, dbError, extraQuery, fail, likeOf, listQuery, needs, readLimit, softDelete, text, writeLimit } from './parties'
 
 // Employees: the real table. Same rules as clients (page permission, rate limit, server-side pages, version check) plus the CIN (national ID card), unique per person.
 export const employeesRouter = Router()
@@ -37,15 +37,28 @@ employeesRouter.get('/', read, needs(['Employees']), async (req, res) => {
   const p = listQuery.safeParse(req.query)
   if (!p.success) return fail(res, 400, 'BAD_REQUEST', 'Invalid page, size or filter')
   const { page, pageSize, q, status } = p.data
-  const where = "not deleted and ($1 = '' or full_name ilike $2 or cin ilike $2 or phone ilike $2 or position ilike $2 or department ilike $2 or code ilike $2) and ($3 = '' or status = lower($3)::record_status)"
-  const args = [q, likeOf(q), status]
+  const x = extraQuery.safeParse(req.query)
+  if (!x.success) return fail(res, 400, 'BAD_REQUEST', 'Invalid filter')
+  const c = conditions("not deleted and ($1 = '' or full_name ilike $2 or cin ilike $2 or phone ilike $2 or position ilike $2 or department ilike $2 or code ilike $2) and ($3 = '' or status = lower($3)::record_status)", [q, likeOf(q), status])
+  c.value('position = ?', x.data.position)
+  c.flag('overtime_enabled', x.data.overtime)
+  c.flag("coalesce(phone, '') <> ''", x.data.phone)
+  c.value('hire_date >= ?::date', x.data.from)
+  c.value('hire_date <= ?::date', x.data.to)
+  c.value('daily_rate >= ?::numeric', x.data.min)
+  c.value('daily_rate <= ?::numeric', x.data.max)
   try {
-    const total = (await query<{ n: number }>(`select count(*)::int as n from employees where ${where}`, args)).rows[0].n
+    const total = (await query<{ n: number }>(`select count(*)::int as n from employees where ${c.where}`, c.args)).rows[0].n
     const pages = Math.max(1, Math.ceil(total / pageSize))
     const current = Math.min(page, pages)
-    const { rows } = await query(`select ${COLUMNS} from employees where ${where} order by created_at desc, code desc limit $4 offset $5`, [...args, pageSize, (current - 1) * pageSize])
+    const { rows } = await query(`select ${COLUMNS} from employees where ${c.where} order by created_at desc, code desc ${c.limit()}`, [...c.args, pageSize, (current - 1) * pageSize])
     res.json({ items: rows, total, page: current, pageSize, pages })
   } catch (err) { dbError(res, err, 'employees list') }
+})
+
+// GET /api/employees/facets -> the positions that exist (the choices of the Position filter)
+employeesRouter.get('/facets', read, needs(['Employees']), async (_req, res) => {
+  try { res.json({ positions: (await query<{ v: string }>("select distinct position as v from employees where not deleted and coalesce(position, '') <> '' order by 1")).rows.map((r) => r.v) }) } catch (err) { dbError(res, err, 'employees facets') }
 })
 
 // GET /api/employees/lookup -> id, name, status (+ the day rate for people who can open payroll) for attendance / payroll

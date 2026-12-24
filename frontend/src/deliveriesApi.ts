@@ -7,8 +7,8 @@ type Page = { items: DeliveryRow[]; total: number; page: number; pageSize: numbe
 export type DeliveryInput = { client: string; date: string; time: string; discount: number; notes: string; lines: { product: string; qty: number; price: number }[] }
 export type StockLevel = { id: string; stock: number }
 
-export const listDeliveries = (p: { page: number; pageSize: number; q: string; status: string; from?: string; to?: string; client?: string }) =>
-  api<Page>(`/api/deliveries?${new URLSearchParams({ page: String(p.page), pageSize: String(p.pageSize), q: p.q, status: p.status, from: p.from ?? '', to: p.to ?? '', client: p.client ?? '' })}`)
+export const listDeliveries = (p: { page: number; pageSize: number; q: string; status: string; from?: string; to?: string; client?: string; product?: string }) =>
+  api<Page>(`/api/deliveries?${new URLSearchParams({ page: String(p.page), pageSize: String(p.pageSize), q: p.q, status: p.status, from: p.from ?? '', to: p.to ?? '', client: p.client ?? '', product: p.product ?? '' })}`)
 /** The last 120 days, with lines: feeds the dashboard, client profiles and invoice linking. */
 export const recentDeliveries = () => api<{ items: DeliveryRow[] }>('/api/deliveries/recent').then((r) => r.items)
 export const createDelivery = (input: DeliveryInput) => api<{ row: DeliveryRow }>('/api/deliveries', { method: 'POST', body: JSON.stringify(input) }).then((r) => r.row)

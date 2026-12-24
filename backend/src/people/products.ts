@@ -2,7 +2,7 @@ import { Router } from 'express'
 import { z } from 'zod'
 import { authenticateToken } from '../auth/middleware'
 import { pool, query } from '../db/pool'
-import { avatarImage, dbError, fail, likeOf, listQuery, needs, readLimit, softDelete, text, writeLimit } from './parties'
+import { avatarImage, conditions, dbError, extraQuery, fail, likeOf, listQuery, needs, readLimit, softDelete, text, writeLimit } from './parties'
 
 // Products: the real table. Same rules as the other people pages (page permission, rate limit, server-side pages, version check), plus
 // ONE unit price, a free-text category, and the suppliers a product is assigned to (none, one or many).
@@ -18,6 +18,8 @@ const COLUMNS = `p.code as id, p.sku, p.name, coalesce(p.category_text, '') as c
   coalesce(${SUPPLIERS('array_agg(s.code order by s.company_name)')}, '{}') as "supplierIds",
   coalesce(${SUPPLIERS("string_agg(s.company_name, ', ' order by s.company_name)")}, '') as suppliers,
   p.avatar_seed as "avatarSeed", p.avatar_image as "avatarImage", p.version, p.created_at as "createdAt"`
+// the group of a product: the same name + REF in other colours is the same product (a product without colour is a group of its own)
+const GROUP = "(case when p.color is null then p.code else lower(coalesce(p.base_name, p.name)) || '|' || lower(p.sku) end)"
 const LIGHT = COLUMNS.replace('p.avatar_image as "avatarImage", ', '')
 
 const body = z.object({
@@ -51,15 +53,47 @@ productsRouter.get('/', read, needs(['Products']), async (req, res) => {
   const { page, pageSize, q } = p.data
   const state = p.data.status === 'Active' || p.data.status === 'Inactive' ? p.data.status : ''
   const stock = p.data.status === 'In stock' ? 'in' : p.data.status === 'Out of stock' ? 'out' : ''
-  const where = "not p.deleted and ($1 = '' or p.name ilike $2 or p.sku ilike $2 or p.code ilike $2 or p.category_text ilike $2 or p.color ilike $2) and ($3 = '' or p.status = lower($3)::record_status) and ($4 = '' or ($4 = 'in' and p.stock_qty > 0) or ($4 = 'out' and p.stock_qty <= 0))"
-  const args = [q, likeOf(q), state, stock]
+  const x = extraQuery.safeParse(req.query)
+  if (!x.success) return fail(res, 400, 'BAD_REQUEST', 'Invalid filter')
+  const c = conditions("not p.deleted and ($1 = '' or p.name ilike $2 or p.sku ilike $2 or p.code ilike $2 or p.category_text ilike $2 or p.color ilike $2) and ($3 = '' or p.status = lower($3)::record_status) and ($4 = '' or ($4 = 'in' and p.stock_qty > 0) or ($4 = 'out' and p.stock_qty <= 0))", [q, likeOf(q), state, stock])
+  c.value('p.color = ?', x.data.color)
+  c.value('p.category_text = ?', x.data.category)
+  c.value('p.unit::text = ?', x.data.unit)
+  if (x.data.level === 'low') c.raw('p.stock_qty > 0 and p.stock_qty <= p.min_stock')
+  else if (x.data.level === 'out') c.raw('p.stock_qty <= 0')
+  else if (x.data.level === 'ok') c.raw('p.stock_qty > p.min_stock')
+  c.value('p.selling_price >= ?::numeric', x.data.min)
+  c.value('p.selling_price <= ?::numeric', x.data.max)
+  c.value('p.created_at::date >= ?::date', x.data.from)
+  c.value('p.created_at::date <= ?::date', x.data.to)
   try {
-    const total = (await query<{ n: number }>(`select count(*)::int as n from products p where ${where}`, args)).rows[0].n
+    if (x.data.flat) { // one row per colour (a single product is looked up by its own code)
+      const total = (await query<{ n: number }>(`select count(*)::int as n from products p where ${c.where}`, c.args)).rows[0].n
+      const pages = Math.max(1, Math.ceil(total / pageSize))
+      const current = Math.min(page, pages)
+      const { rows } = await query(`select ${COLUMNS} from products p where ${c.where} order by p.created_at desc, p.code desc ${c.limit()}`, [...c.args, pageSize, (current - 1) * pageSize])
+      return res.json({ items: rows, total, page: current, pageSize, pages })
+    }
+    // one row per PRODUCT: the colours of a product (same name and REF) are grouped; the colours come with it, the page switches between them
+    const total = (await query<{ n: number }>(`select count(distinct ${GROUP}) ::int as n from products p where ${c.where}`, c.args)).rows[0].n
     const pages = Math.max(1, Math.ceil(total / pageSize))
     const current = Math.min(page, pages)
-    const { rows } = await query(`select ${COLUMNS} from products p where ${where} order by p.created_at desc, p.code desc limit $5 offset $6`, [...args, pageSize, (current - 1) * pageSize])
-    res.json({ items: rows, total, page: current, pageSize, pages })
+    const { rows } = await query<Record<string, unknown> & { id: string; baseName: string; sku: string; color: string | null }>(
+      `select ${COLUMNS} from products p where p.id in (select distinct on (g) id from (select p.id, p.created_at, p.code, ${GROUP} as g from products p where ${c.where}) x order by g, created_at, code)
+        order by p.created_at desc, p.code desc ${c.limit()}`, [...c.args, pageSize, (current - 1) * pageSize])
+    const keys = rows.filter((r) => r.color).map((r) => `${r.baseName.toLowerCase()}|${r.sku.toLowerCase()}`)
+    const colours = keys.length ? (await query<{ g: string; id: string; color: string; colorHex: string | null; stock: number; price: number; minimum: number; status: string }>(
+      `select ${GROUP} as g, p.code as id, p.color, p.color_hex as "colorHex", p.stock_qty::float8 as stock, p.selling_price::float8 as price, p.min_stock::float8 as minimum, initcap(p.status::text) as status
+         from products p where not p.deleted and p.color is not null and ${GROUP} = any($1::text[]) order by p.created_at, p.code`, [keys])).rows : []
+    const items = rows.map((r) => r.color ? { ...r, variants: colours.filter((v) => v.g === `${r.baseName.toLowerCase()}|${r.sku.toLowerCase()}`).map(({ g: _g, ...v }) => v) } : r)
+    res.json({ items, total, page: current, pageSize, pages })
   } catch (err) { dbError(res, err, 'products list') }
+})
+
+// GET /api/products/facets -> the colours, categories and units that exist (the choices of those filters)
+productsRouter.get('/facets', read, needs(['Products']), async (_req, res) => {
+  const list = async (col: string) => (await query<{ v: string }>(`select distinct ${col}::text as v from products p where not p.deleted and coalesce(${col}::text, '') <> '' and ${col}::text !~ '^#' order by 1`)).rows.map((r) => r.v)
+  try { res.json({ colors: await list('p.color'), categories: await list('p.category_text'), units: await list('p.unit') }) } catch (err) { dbError(res, err, 'products facets') }
 })
 
 // GET /api/products/lookup -> every product without its photo, for the drop-downs, stock and delivery pages
@@ -68,6 +102,16 @@ productsRouter.get('/lookup', read, needs(['Products', 'Deliveries', 'Invoices',
     const { rows } = await query(`select ${LIGHT} from products p where not p.deleted order by p.name limit 2000`)
     res.json({ items: rows })
   } catch (err) { dbError(res, err, 'products lookup') }
+})
+
+// GET /api/products/pictures?ids=PR-001,PR-002 -> the saved photos of just those products (the stock cards on screen)
+productsRouter.get('/pictures', read, needs(['Products', 'Stock Overview']), async (req, res) => {
+  const ids = String(req.query.ids ?? '').split(',').map((s) => s.trim()).filter(Boolean).slice(0, 60)
+  if (!ids.length) { res.json({ items: [] }); return }
+  try {
+    const { rows } = await query(`select p.code as id, p.avatar_image as "avatarImage" from products p where p.code = any($1::text[]) and not p.deleted and coalesce(p.avatar_image, '') <> ''`, [ids])
+    res.json({ items: rows })
+  } catch (err) { dbError(res, err, 'products pictures') }
 })
 
 const one = async (code: string) => (await query(`select ${COLUMNS} from products p where p.code = $1 and not p.deleted`, [code])).rows[0]

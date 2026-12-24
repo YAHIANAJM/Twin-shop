@@ -1,5 +1,15 @@
 import { locale } from './i18n/translate'
+/** One colour of a product: its own code, stock, price and minimum. */
+export type Variant = { id: string; color: string; colorHex?: string; stock: number; price: number; minimum: number; status: string }
 export type Entry = { id: string; [key: string]: string | number | undefined }
+/** The colours of a product row (the server sends them; they travel inside the row as JSON text). */
+export const variantsOf = (r: Entry): Variant[] => { try { return r.variantList ? JSON.parse(String(r.variantList)) as Variant[] : [] } catch { return [] } }
+export const pickVariant = (r: Entry, id?: string): Entry => {
+  const list = variantsOf(r)
+  if (!list.length) return r
+  const v = list.find((x) => x.id === id) ?? list.find((x) => x.id === r.id) ?? list[0]
+  return { ...r, ...v, name: r.baseName ?? r.name, groupId: r.groupId ?? r.id }
+}
 export type Line = { product: string; qty: number; price: number }
 export type Delivery = { id: string; party: string; date: string; time?: string; lines: Line[]; discount: number; notes: string; confirmed: boolean; version?: number }
 export type InvoiceItem = { description: string; qty: number; price: number }

@@ -7,15 +7,34 @@ import { createMovement } from './deliveriesApi'
 import { Field, Icon, Modal, button, control, primary } from './erpUI'
 import type { Entry } from './erpData'
 import { createPerson, createProducts, updatePerson, type PersonKind, type PersonRow } from './peopleApi'
+import { ProductPicture } from './ProductPicture'
 
 // Add / edit a client, supplier or employee. Left: the picture (drawn from a seed: a face for clients and employees, a shop for suppliers;
 // shuffle for another one, or upload a picture). Right: the details. Saved through the API.
 const newSeed = () => Math.random().toString(36).slice(2, 10)
 const word: Record<PersonKind, string> = { clients: 'Client', suppliers: 'Supplier', employees: 'Employee', products: 'Product' }
 
-/** Square, centre-cropped JPEG of 256 px: a few KB, small enough to store with the record. */
-async function resized(file: File): Promise<string> {
+/** Square, centre-cropped JPEG of 256 px: a few KB, small enough to store with the record.
+ *  A product picture keeps its transparent background: it is fitted whole into a transparent square and saved as WebP (PNG when the browser cannot). */
+async function resized(file: File, keepAlpha = false): Promise<string> {
   const bitmap = await createImageBitmap(file)
+  if (keepAlpha) {
+    for (const side of [512, 400, 320, 256, 192]) {
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = side
+      const fit = Math.min(side / bitmap.width, side / bitmap.height)
+      const w = bitmap.width * fit, h = bitmap.height * fit
+      canvas.getContext('2d')!.drawImage(bitmap, (side - w) / 2, (side - h) / 2, w, h)
+      for (const quality of [0.9, 0.8, 0.6]) {
+        const url = canvas.toDataURL('image/webp', quality)
+        if (url.length < 110_000) return url
+        if (!url.startsWith('data:image/webp')) break
+      }
+      const png = canvas.toDataURL('image/png')
+      if (png.length < 110_000) return png
+    }
+    throw new Error('That picture is too detailed. Choose another one.')
+  }
   const side = 256
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = side
@@ -54,7 +73,7 @@ export default function PeopleModal({ kind, row, close, saved, adjust = false, p
   async function onFile(file?: File) {
     if (!file) return
     if (!/^image\/(png|jpeg|webp)$/.test(file.type)) return setError('Choose a PNG, JPG or WebP picture.')
-    try { setImage(await resized(file)); setError('') } catch (e) { setError((e as Error).message) }
+    try { setImage(await resized(file, kind === 'products')); setError('') } catch (e) { setError((e as Error).message) }
   }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -106,9 +125,10 @@ export default function PeopleModal({ kind, row, close, saved, adjust = false, p
     <form onSubmit={submit} className="grid gap-5">
       <div className="grid gap-6 sm:grid-cols-[18rem_1px_minmax(0,1fr)] sm:gap-8">
         <div className="mx-auto grid w-52 content-start gap-2.5">
-          <div className="grid aspect-square w-full place-items-center overflow-hidden rounded-2xl border border-erp-line bg-erp-bg p-3">
-            <img src={old ? personPicture(old, 'products') : image || draw(seed)} alt={`${word[kind]} picture`} className={`size-full object-cover ${kind === 'products' ? 'rounded-xl' : 'rounded-full'}`}/>
-          </div>
+          {kind === 'products' ? <ProductPicture src={old ? personPicture(old, 'products') : image || draw(seed)} className="aspect-square w-full !rounded-2xl"/>
+            : <div className="grid aspect-square w-full place-items-center overflow-hidden rounded-2xl border border-erp-line bg-erp-bg p-3">
+              <img src={old ? personPicture(old, 'products') : image || draw(seed)} alt={`${word[kind]} picture`} className="size-full rounded-full object-cover"/>
+            </div>}
           {!old && <div className="flex gap-2">
             <button type="button" className={`${button} min-w-0 grow`} onClick={() => pick.current?.click()}><Icon name="upload" className="size-4"/>Upload image</button>
             {kind !== 'clients' && kind !== 'suppliers' && <button type="button" className={`${button} !px-0 size-10 shrink-0 sm:size-9`} aria-label="Suggest another avatar" title="Suggest another avatar" onClick={() => { setSeed(newSeed()); setImage(null) }}><Icon name="refresh" className="size-4"/></button>}

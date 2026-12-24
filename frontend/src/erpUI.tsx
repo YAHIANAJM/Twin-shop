@@ -1,7 +1,9 @@
 import { personPicture } from './avatar'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { cash, none, pretty, type Entry } from './erpData'
+import { cash, none, pickVariant, pretty, variantsOf, type Entry } from './erpData'
+import type { useRange } from './erpDashboard'
+import { ProductPicture } from './ProductPicture'
 
 const icons: Record<string, ReactNode> = {
   grid: <><rect x="3" y="3" width="7" height="7" rx="1.3"/><rect x="14" y="3" width="7" height="7" rx="1.3"/><rect x="3" y="14" width="7" height="7" rx="1.3"/><rect x="14" y="14" width="7" height="7" rx="1.3"/></>,
@@ -96,12 +98,19 @@ export const Bone = ({ className = '' }: { className?: string }) => <span aria-h
 export function PagerSkeleton() {
   return <div className="flex items-center gap-5"><Bone className="h-4 w-20"/><Bone className="h-7 w-28"/></div>
 }
+/** A client has no photo: a black circle with the first letter of the first and of the last word of the name (SKY Force -> SF). */
+export const initialsOf = (name: unknown) => { const w = String(name ?? '').trim().split(/\s+/).filter(Boolean); return ((w[0]?.[0] ?? '') + (w.length > 1 ? w[w.length - 1][0] : '')).toUpperCase() || '?' }
+export const Initials = ({ name, className = '' }: { name: unknown; className?: string }) => <span aria-hidden="true" className={`grid shrink-0 place-items-center rounded-full bg-black font-semibold tracking-wide text-white ${className}`}>{initialsOf(name)}</span>
 export type Column = { key: string; label: string; type?: 'cash' | 'date' | 'badge' | 'color' }
 /** An extra filter of a list: a drop-down of the values the page holds (or the given options). With `value` + `onChange` it is driven from outside (a server-side filter). */
-export type TableFilter = { key: string; label: string; options?: [string, string][]; value?: string; onChange?: (v: string) => void }
+export type TableFilter = { key: string; label: string; options?: [string, string][]; value?: string; onChange?: (v: string) => void; kind?: 'number' }
+/** The time filter (Today / This Week / ... / a custom range): it lives inside the Filter panel. */
+export type Period = ReturnType<typeof useRange>
+export const periodChoices = ['All Time', 'Today', 'This Week', 'This Month', 'Custom Range'] as const
 
 /** The "Filter" button of a list: one panel with the status and every other way this page can be narrowed (client, product, type ...). */
-function FilterMenu({ filters, count, clear }: { filters: { label: string; value: string; options: [string, string][]; set: (v: string) => void }[]; count: number; clear: () => void }) {
+export type PanelItem = { label: string; value: string; options: [string, string][]; set: (v: string) => void; kind?: 'number' }
+export function FilterMenu({ filters, count, clear, period }: { filters: PanelItem[]; count: number; clear: () => void; period?: Period }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -109,19 +118,26 @@ function FilterMenu({ filters, count, clear }: { filters: { label: string; value
     const off = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false) }
     document.addEventListener('mousedown', off); return () => document.removeEventListener('mousedown', off)
   }, [open])
+  const total = count + (period && period.range !== 'All Time' ? 1 : 0)
+  const label = 'grid gap-1 text-xs font-medium text-erp-muted'
   return <div ref={ref} className="relative">
-    <button type="button" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((v) => !v)} className={`${control} !flex !w-auto items-center gap-2 ${count ? 'border-erp-primary' : ''}`}><Icon name="filter" className="size-4"/>Filter{count > 0 && <span className="grid min-w-5 place-items-center rounded-full bg-erp-action px-1.5 text-xs font-semibold text-erp-on-action">{count}</span>}</button>
-    {open && <div role="dialog" aria-label="Filter" className="absolute end-0 top-full z-30 mt-2 grid w-72 max-w-[85vw] gap-3 rounded-2xl border border-erp-line bg-white p-4 shadow-xl">
-      {filters.map((f) => <label key={f.label} className="grid gap-1 text-xs font-medium text-erp-muted">{f.label}<select className={`${control} !text-erp-text`} value={f.value} onChange={(e) => f.set(e.target.value)}><option value="">All</option>{f.options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>)}
-      <div className="flex justify-between gap-2"><button type="button" className="text-sm font-medium underline disabled:opacity-40" disabled={!count} onClick={clear}>Clear filters</button><button type="button" className={`${button} !min-h-8`} onClick={() => setOpen(false)}>Done</button></div>
+    <button type="button" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((v) => !v)} className={`${control} !flex !w-auto items-center gap-2 ${total ? 'border-erp-primary' : ''}`}><Icon name="filter" className="size-4"/>Filter{total > 0 && <span className="grid min-w-5 place-items-center rounded-full bg-erp-action px-1.5 text-xs font-semibold text-erp-on-action">{total}</span>}</button>
+    {open && <div role="dialog" aria-label="Filter" className="absolute end-0 top-full z-30 mt-2 grid max-h-[70vh] w-80 max-w-[88vw] gap-3 overflow-y-auto rounded-2xl border border-erp-line bg-white p-4 shadow-xl">
+      {period && <div className="grid gap-2">
+        <label className={label}>Period<select aria-label="Date range" className={`${control} !text-erp-text`} value={period.range} onChange={(e) => period.setRange(e.target.value as Period['range'])}>{periodChoices.map((r) => <option key={r} value={r}>{r}</option>)}</select></label>
+        {period.range === 'Custom Range' && <div className="grid grid-cols-2 gap-2"><label className={label}>From<input aria-label="Start date" type="date" className={`${control} !text-erp-text`} value={period.start} onChange={(e) => e.target.value && period.setStart(e.target.value)}/></label><label className={label}>To<input aria-label="End date" type="date" min={period.start} className={`${control} !text-erp-text`} value={period.end} onChange={(e) => e.target.value && period.setEnd(e.target.value)}/></label></div>}
+      </div>}
+      {filters.map((f) => <label key={f.label} className={label}>{f.label}{f.kind === 'number' ? <input type="number" min="0" inputMode="decimal" placeholder="Any" className={`${control} !text-erp-text`} value={f.value} onChange={(e) => f.set(e.target.value)}/> : <select className={`${control} !text-erp-text`} value={f.value} onChange={(e) => f.set(e.target.value)}><option value="">All</option>{f.options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>}</label>)}
+      <div className="flex justify-between gap-2"><button type="button" className="text-sm font-medium underline disabled:opacity-40" disabled={!total} onClick={() => { clear(); period?.setRange('All Time') }}>Clear filters</button><button type="button" className={`${button} !min-h-8`} onClick={() => setOpen(false)}>Done</button></div>
     </div>}
   </div>
 }
-export function Table({ name, rows, columns, action, compact = false, avatar, server, menu, toolbar, remove, filters = [] }: { filters?: TableFilter[]; remove?: (row: Entry) => void; toolbar?: ReactNode; name: string; rows: Entry[]; columns: Column[]; compact?: boolean; avatar?: 'clients' | 'suppliers' | 'employees' | 'products'; server?: ServerPaging; menu?: (row: Entry) => { label: string; icon: string; run: () => void; danger?: boolean }[]; action?: (row: Entry) => void }) {
+export function Table({ name, rows, columns, action, compact = false, avatar, server, menu, toolbar, remove, filters = [], period }: { period?: Period; filters?: TableFilter[]; remove?: (row: Entry) => void; toolbar?: ReactNode; name: string; rows: Entry[]; columns: Column[]; compact?: boolean; avatar?: 'clients' | 'suppliers' | 'employees' | 'products'; server?: ServerPaging; menu?: (row: Entry) => { label: string; icon: string; run: () => void; danger?: boolean }[]; action?: (row: Entry) => void }) {
   const [query, setQuery] = useState(server?.query ?? '')
   const [filter, setFilter] = useState(server?.filter ?? '')
   const [sort, setSort] = useState<{ key: string; reverse: boolean }>()
   const [extra, setExtra] = useState<Record<string, string>>({}) // the values of the extra filters that work on the rows of this page
+  const [pick, setPick] = useState<Record<string, string>>({}) // product group -> the colour shown
   const [page, setPage] = useState(1)
   const [size, setSize] = useState(8)
   const acts = !!(action || remove)
@@ -131,10 +147,10 @@ export function Table({ name, rows, columns, action, compact = false, avatar, se
   const matches = server ? [...rows] : rows.filter((r) => (!filter || r[filterKey] === filter) && inExtra(r) && columns.some((c) => String(r[c.key] ?? '').toLowerCase().includes(query.trim().toLowerCase())))
   if (sort) matches.sort((a, b) => (typeof a[sort.key] === 'number' && typeof b[sort.key] === 'number' ? Number(a[sort.key]) - Number(b[sort.key]) : String(a[sort.key] ?? '').localeCompare(String(b[sort.key] ?? ''))) * (sort.reverse ? -1 : 1))
   const count = server ? server.total : matches.length
-  const panel = [
+  const panel: PanelItem[] = [
     ...(choices.length ? [{ label: 'Status', value: filter, options: choices.map((o) => [o, o] as [string, string]), set: (v: string) => { setFilter(v); setPage(1); server?.onFilter(v) } }] : []),
-    ...filters.map((f) => ({ label: f.label, value: f.onChange ? f.value ?? '' : extra[f.key] ?? '', options: f.options ?? [...new Set(rows.map((r) => String(r[f.key] ?? '')).filter(Boolean))].sort().map((o) => [o, o] as [string, string]), set: (v: string) => { if (f.onChange) f.onChange(v); else { setExtra((x) => ({ ...x, [f.key]: v })); setPage(1) } } })),
-  ].filter((f) => f.options.length > 0 || f.value)
+    ...filters.map((f) => ({ label: f.label, value: f.onChange ? f.value ?? '' : extra[f.key] ?? '', kind: f.kind, options: f.options ?? [...new Set(rows.map((r) => String(r[f.key] ?? '')).filter(Boolean))].sort().map((o) => [o, o] as [string, string]), set: (v: string) => { if (f.onChange) f.onChange(v); else { setExtra((x) => ({ ...x, [f.key]: v })); setPage(1) } } })),
+  ].filter((f: PanelItem) => f.kind === 'number' || f.options.length > 0 || f.value)
   const activeFilters = panel.filter((f) => f.value).length
   const pageSize = server ? server.size : size
   const pages = Math.max(1, Math.ceil(count / pageSize))
@@ -142,18 +158,18 @@ export function Table({ name, rows, columns, action, compact = false, avatar, se
   return <section className={`min-w-0 ${compact ? '' : card} ${server?.loading ? 'opacity-70' : ''}`} aria-label={name} aria-busy={server?.loading}>
     {!compact && <div className="flex flex-wrap items-center gap-2 border-b border-erp-line p-3.5">
       <label className="relative min-w-0 grow basis-48"><Icon name="search" className="absolute top-3.5 start-3 size-4 text-erp-muted"/><input aria-label={`Search ${name}`} placeholder={`Search ${name.toLowerCase()}…`} className={`${control} ps-9`} value={query} onChange={(e) => { setQuery(e.target.value); setPage(1); server?.onQuery(e.target.value) }}/></label>
-      {panel.length > 0 && <FilterMenu filters={panel} count={activeFilters} clear={() => { panel.forEach((f) => f.set('')); setExtra({}) }}/>}
+      {(panel.length > 0 || period) && <FilterMenu filters={panel} count={activeFilters} period={period} clear={() => { panel.forEach((f) => f.set('')); setExtra({}) }}/>}
       {toolbar}
     </div>}
     <div className="relative overflow-x-auto" tabIndex={0} role="region" aria-label={`${name} table`}>
       <table className="w-full text-start text-sm">
         <thead className="bg-erp-bg/60 text-erp-muted"><tr>{columns.map((c) => <th key={c.key} scope="col" aria-sort={sort?.key === c.key ? sort.reverse ? 'descending' : 'ascending' : undefined} className="whitespace-nowrap px-4 font-medium"><button type="button" className="flex min-h-11 items-center gap-1 text-start hover:text-erp-primary" onClick={() => { setSort({ key: c.key, reverse: sort?.key === c.key ? !sort.reverse : false }); setPage(1) }}>{c.label}{sort?.key === c.key && <Icon name="down" className={`size-3.5 ${sort.reverse ? '' : 'rotate-180'}`}/>}</button></th>)}{acts && <th scope="col" className="px-3"><span className="sr-only">Actions</span></th>}</tr></thead>
-        <tbody>{server?.skeleton ? Array.from({ length: 8 }, (_, i) => <tr key={i} className="border-t border-erp-line" aria-hidden="true">{columns.map((c, j) => <td key={c.key} className="px-4 py-3.5">{avatar && c.key === 'name' ? <span className="flex items-center gap-2.5"><Bone className="size-8 shrink-0 rounded-full"/><Bone className="h-4 w-28"/></span> : <Bone className={`h-4 ${j === 0 ? 'w-16' : c.type === 'badge' ? 'w-16 rounded-full' : j % 3 === 0 ? 'w-24' : 'w-32'}`}/>}</td>)}{acts && <td className="px-2"><Bone className="mx-auto size-6"/></td>}</tr>) : (compact || server ? matches : matches.slice((active - 1) * pageSize, active * pageSize)).map((r) => <tr key={r.id} className="border-t border-erp-line hover:bg-erp-bg/50">
+        <tbody>{server?.skeleton ? Array.from({ length: 8 }, (_, i) => <tr key={i} className="border-t border-erp-line" aria-hidden="true">{columns.map((c, j) => <td key={c.key} className="px-4 py-3.5">{avatar && c.key === 'name' ? <span className="flex items-center gap-2.5"><Bone className="size-8 shrink-0 rounded-full"/><Bone className="h-4 w-28"/></span> : <Bone className={`h-4 ${j === 0 ? 'w-16' : c.type === 'badge' ? 'w-16 rounded-full' : j % 3 === 0 ? 'w-24' : 'w-32'}`}/>}</td>)}{acts && <td className="px-2"><Bone className="mx-auto size-6"/></td>}</tr>) : (compact || server ? matches : matches.slice((active - 1) * pageSize, active * pageSize)).map((base) => { const r = pickVariant(base, pick[base.id]); return <tr key={base.id} className="border-t border-erp-line hover:bg-erp-bg/50">
           {columns.map((c, i) => <td key={c.key} className={`px-4 py-2.5 ${c.type || i === 0 ? 'whitespace-nowrap' : ''} ${i === 0 ? 'font-semibold text-erp-primary' : ''}`}>
-            {avatar && c.key === 'name' ? <span className="flex items-center gap-2.5"><img src={personPicture(r, avatar)} alt="" className="size-8 shrink-0 rounded-full object-cover"/>{none(r[c.key])}</span> : c.type === 'color' ? (r.color ? <span className="inline-flex items-center gap-2"><i className="size-4 shrink-0 rounded-full border border-black/15" style={{ background: String(r.colorHex || '#9AA0A6') }}/>{String(r.color).startsWith('#') ? null : String(r.color)}</span> : <span className="text-erp-muted">No colour</span>) : c.type === 'badge' ? <Badge value={String(none(r[c.key]))}/> : c.type === 'cash' ? cash(Number(r[c.key]) || 0) : c.type === 'date' ? pretty(String(r[c.key] ?? '')) : none(r[c.key])}
+            {avatar && c.key === 'name' ? <span className="flex items-center gap-2.5">{avatar === 'clients' ? <Initials name={r.name} className="size-8 text-xs"/> : (avatar === 'products' ? <ProductPicture src={personPicture(r, avatar)} className="size-8 !rounded-lg"/> : <img src={personPicture(r, avatar)} alt="" className="size-8 shrink-0 rounded-full object-cover"/>)}{none(r[c.key])}</span> : c.type === 'color' && variantsOf(r).length > 1 ? <span className="inline-flex items-center gap-2"><span role="group" aria-label="Colours" className="inline-flex items-center gap-1.5">{variantsOf(r).map((v) => <button key={v.id} type="button" title={v.color} aria-label={`Colour ${v.color}`} aria-pressed={v.id === r.id} onClick={() => setPick((x) => ({ ...x, [base.id]: v.id }))} className={`size-4 rounded-full border border-black/15 ${v.id === r.id ? 'ring-2 ring-erp-primary ring-offset-2' : 'hover:scale-110'}`} style={{ background: v.colorHex || '#9AA0A6' }}/>)}</span>{String(r.color).startsWith('#') ? null : String(r.color)}</span> : c.type === 'color' ? (r.color ? <span className="inline-flex items-center gap-2"><i className="size-4 shrink-0 rounded-full border border-black/15" style={{ background: String(r.colorHex || '#9AA0A6') }}/>{String(r.color).startsWith('#') ? null : String(r.color)}</span> : <span className="text-erp-muted">No colour</span>) : c.type === 'badge' ? <Badge value={String(none(r[c.key]))}/> : c.type === 'cash' ? cash(Number(r[c.key]) || 0) : c.type === 'date' ? pretty(String(r[c.key] ?? '')) : none(r[c.key])}
           </td>)}
           {acts && <td className="whitespace-nowrap px-2">{remove && <button type="button" className={`${flat} hover:!text-[#b3261e]`} aria-label={`Delete ${r.id}`} title="Delete" onClick={() => remove(r)}><Icon name="trash"/></button>}{action && (menu && !compact ? <RowMenu items={menu(r)} label={`Actions for ${r.id}`}/> : <button type="button" className={flat} aria-label={`Open ${r.id}`} onClick={() => action(r)}><Icon name={compact ? 'right' : 'more'}/></button>)}</td>}
-        </tr>)}
+        </tr> })}
         {!matches.length && !server?.skeleton && <tr><td colSpan={columns.length + (acts ? 1 : 0)} className="px-4 py-10 text-center text-erp-muted">No matching {name.toLowerCase()}.</td></tr>}</tbody>
       </table>
     </div>
@@ -161,7 +177,7 @@ export function Table({ name, rows, columns, action, compact = false, avatar, se
   </section>
 }
 
-export function Modal({ title, close, children, print = false, wide = false, aside, extra }: { title: string; close: () => void; children: ReactNode; print?: boolean; wide?: boolean; aside?: ReactNode; extra?: ReactNode }) {
+export function Modal({ title, close, children, print = false, wide = false, width, aside, extra }: { title: string; close: () => void; children: ReactNode; print?: boolean; wide?: boolean; width?: string; aside?: ReactNode; extra?: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => { ref.current?.showModal() }, [])
   // with an aside: two separate boxes on the blurred page: the form in a white modal and, free-standing beside it, the live preview on a dark box
@@ -173,7 +189,7 @@ export function Modal({ title, close, children, print = false, wide = false, asi
       <div className="flex min-w-0 flex-col rounded-xl bg-[#1f1f1f] p-5 shadow-xl lg:max-h-[90dvh] lg:overflow-y-auto print:max-h-none print:bg-transparent print:p-0 print:shadow-none">{aside}</div>
     </div>
   </dialog>
-  return <dialog ref={ref} onCancel={close} aria-labelledby="erp-modal-title" className={`m-auto max-h-[90dvh] ${wide ? 'w-[min(96vw,84rem)]' : 'w-[min(94vw,54rem)]'} overflow-y-auto rounded-xl border border-erp-line bg-white p-5 text-erp-text shadow-xl backdrop:bg-[#141414]/30 sm:p-6 ${print ? 'erp-print' : ''}`}>
+  return <dialog ref={ref} onCancel={close} aria-labelledby="erp-modal-title" className={`m-auto max-h-[90dvh] transition-[width] duration-500 ease-in-out ${width ?? (wide ? 'w-[min(96vw,84rem)]' : 'w-[min(94vw,54rem)]')} overflow-y-auto rounded-xl border border-erp-line bg-white p-5 text-erp-text shadow-xl backdrop:bg-[#141414]/30 sm:p-6 ${print ? 'erp-print' : ''}`}>
     <div className={`mb-8 flex items-center justify-between gap-2 border-b border-erp-line pb-4 ${wide ? 'print:hidden' : ''}`}><h2 id="erp-modal-title" className="text-xl font-semibold tracking-tight">{title}</h2><span className="ms-auto flex items-center gap-2">{extra}<button type="button" onClick={close} className={`${flat} print:hidden`} aria-label="Close dialog"><Icon name="close"/></button></span></div>{children}
   </dialog>
 }

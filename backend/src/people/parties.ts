@@ -34,6 +34,36 @@ export const listQuery = z.object({
   q: z.string().trim().max(100).default(''),
   status: z.enum(['Active', 'Inactive', '']).default(''),
 })
+const yesNo = z.enum(['yes', 'no', '']).default('')
+const day = z.union([z.literal(''), z.string().regex(/^\d{4}-\d{2}-\d{2}$/)]).default('')
+const amount = z.union([z.literal(''), z.string().regex(/^\d{1,9}(\.\d{1,2})?$/)]).default('')
+const word = z.string().trim().max(80).default('')
+/** The extra ways to narrow a list (what each table stores): every list reads the ones that fit it and ignores the rest. */
+export const extraQuery = z.object({
+  from: day, to: day, // created on / hired on / dated between
+  phone: yesNo, email: yesNo, address: yesNo, // has this contact detail
+  activity: yesNo, // client: has deliveries · supplier: has purchases
+  overtime: yesNo, // employee works overtime
+  position: word, color: word, category: word, unit: word, supplier: word, product: word,
+  level: z.enum(['low', 'out', 'ok', '']).default(''), // stock level
+  min: amount, max: amount, // price / salary range
+  flat: z.enum(['1', '']).default(''), // products: one row per colour (the default is one row per product)
+})
+/** Builds the WHERE of a list step by step: every filter that is set adds a condition with its own $n placeholder. */
+export function conditions(base: string, baseArgs: unknown[]) {
+  let where = base
+  const args = [...baseArgs]
+  return {
+    args,
+    get where() { return where },
+    /** `?` in the SQL is replaced by the value; nothing happens when the value is empty */
+    value(sql: string, v: string) { if (!v) return; args.push(v); where += ` and (${sql.replace(/\?/g, `$${args.length}`)})` },
+    /** yes = the SQL is true, no = it is not */
+    flag(sql: string, v: string) { if (v === 'yes') where += ` and coalesce((${sql}), false)`; else if (v === 'no') where += ` and not coalesce((${sql}), false)` },
+    raw(sql: string) { where += ` and (${sql})` },
+    limit: () => `limit $${args.length + 1} offset $${args.length + 2}`,
+  }
+}
 export const likeOf = (s: string) => `%${s.replace(/[\\%_]/g, (c) => `\\${c}`)}%`
 export const dbError = (res: Response, err: unknown, what: string) => {
   console.error(`[${what}] failed:`, (err as Error).message)
@@ -70,21 +100,28 @@ export function partyRouter(table: 'clients' | 'suppliers', page: string, lookup
     const p = listQuery.safeParse(req.query)
     if (!p.success) return fail(res, 400, 'BAD_REQUEST', 'Invalid page, size or filter')
     const { page: n, pageSize, q, status } = p.data
-    const where = "not deleted and ($1 = '' or company_name ilike $2 or contact_person ilike $2 or phone ilike $2 or email ilike $2 or code ilike $2) and ($3 = '' or status = lower($3)::record_status)"
-    const args = [q, likeOf(q), status]
+    const x = extraQuery.safeParse(req.query)
+    if (!x.success) return fail(res, 400, 'BAD_REQUEST', 'Invalid filter')
+    const c = conditions("not deleted and ($1 = '' or company_name ilike $2 or contact_person ilike $2 or phone ilike $2 or email ilike $2 or code ilike $2) and ($3 = '' or status = lower($3)::record_status)", [q, likeOf(q), status])
+    c.flag("coalesce(phone, '') <> ''", x.data.phone)
+    c.flag("coalesce(email, '') <> ''", x.data.email)
+    c.flag("coalesce(address, '') <> ''", x.data.address)
+    c.flag(table === 'clients' ? `exists (select 1 from deliveries d where d.client_id = clients.id and not d.deleted)` : `exists (select 1 from material_purchases mp where mp.supplier_id = suppliers.id and not mp.deleted)`, x.data.activity)
+    c.value('created_at::date >= ?::date', x.data.from)
+    c.value('created_at::date <= ?::date', x.data.to)
     try {
-      const total = (await query<{ n: number }>(`select count(*)::int as n from ${table} where ${where}`, args)).rows[0].n
+      const total = (await query<{ n: number }>(`select count(*)::int as n from ${table} where ${c.where}`, c.args)).rows[0].n
       const pages = Math.max(1, Math.ceil(total / pageSize))
       const current = Math.min(n, pages)
-      const { rows } = await query(`select ${COLS} from ${table} where ${where} order by created_at desc, code desc limit $4 offset $5`, [...args, pageSize, (current - 1) * pageSize])
+      const { rows } = await query(`select ${COLS} from ${table} where ${c.where} order by created_at desc, code desc ${c.limit()}`, [...c.args, pageSize, (current - 1) * pageSize])
       res.json({ items: rows, total, page: current, pageSize, pages })
     } catch (err) { dbError(res, err, `${table} list`) }
   })
 
-  // GET /api/<table>/lookup -> id + name of every row (small), for the drop-downs of other pages
+  // GET /api/<table>/lookup -> id, name, status and the contact lines of every row (small, no picture), for the drop-downs and pickers of other pages
   router.get('/lookup', read, needs(lookupPages), async (_req, res) => {
     try {
-      const { rows } = await query(`select code as id, company_name as name, initcap(status::text) as status from ${table} where not deleted order by company_name limit 2000`)
+      const { rows } = await query(`select code as id, company_name as name, coalesce(contact_person, '') as contact, coalesce(phone, '') as phone, coalesce(email, '') as email, coalesce(address, '') as address, initcap(status::text) as status from ${table} where not deleted order by company_name limit 2000`)
       res.json({ items: rows })
     } catch (err) { dbError(res, err, `${table} lookup`) }
   })

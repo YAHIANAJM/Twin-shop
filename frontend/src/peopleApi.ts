@@ -7,15 +7,19 @@ export type PersonKind = 'clients' | 'suppliers' | 'employees' | 'products'
 export type PersonRow = Entry & { id: string; name: string; status: string; avatarSeed?: string | null; avatarImage?: string | null; version?: number }
 type Page = { items: PersonRow[]; total: number; page: number; pageSize: number; pages: number }
 
+// the colours of a product arrive as a list: inside the row they travel as JSON text (variantList)
+const withVariants = (r: PersonRow): PersonRow => { const { variants, ...rest } = r as PersonRow & { variants?: unknown }; return Array.isArray(variants) ? { ...rest, variantList: variants.length ? JSON.stringify(variants) : '' } as PersonRow : r }
 // a colour picked with the colour wheel is named by its code (#BBB4A2): the name of the product never shows that code
-const tidy = (rows: PersonRow[]): PersonRow[] => rows.map((r): PersonRow => typeof r.name === 'string' && /\s·\s#[0-9a-f]{3,8}$/i.test(r.name) ? ({ ...r, name: r.name.replace(/\s·\s#[0-9a-f]{3,8}$/i, '') } as PersonRow) : r)
-export const listPeople = (kind: PersonKind, p: { page: number; pageSize: number; q: string; status: string }) =>
-  api<Page>(`/api/${kind}?${new URLSearchParams({ page: String(p.page), pageSize: String(p.pageSize), q: p.q, status: p.status })}`).then((r) => ({ ...r, items: tidy(r.items) }))
+const tidy = (rows: PersonRow[]): PersonRow[] => rows.map((r): PersonRow => withVariants(r)).map((r): PersonRow => typeof r.name === 'string' && /\s·\s#[0-9a-f]{3,8}$/i.test(r.name) ? ({ ...r, name: r.name.replace(/\s·\s#[0-9a-f]{3,8}$/i, '') } as PersonRow) : r)
+/** The extra filters (phone: yes, colour: Red, from: 2026-01-01 ...) go to the server as they are; empty ones are left out. */
+export const filterParams = (extra: Record<string, string> = {}) => Object.entries(extra).filter(([, v]) => v !== '')
+export const listPeople = (kind: PersonKind, p: { page: number; pageSize: number; q: string; status: string; filters?: Record<string, string> }) =>
+  api<Page>(`/api/${kind}?${new URLSearchParams({ page: String(p.page), pageSize: String(p.pageSize), q: p.q, status: p.status, ...Object.fromEntries(filterParams(p.filters)) })}`).then((r) => ({ ...r, items: tidy(r.items) }))
 export const lookupPeople = (kind: PersonKind) => api<{ items: PersonRow[] }>(`/api/${kind}/lookup`).then((r) => tidy(r.items))
 export type SupplierPurchase = { id: string; date: string; material: string; qty: number; unit: string; unitPrice: number; total: number; paid: number; status: string }
 /** What we bought from one supplier (material purchases). */
 export const supplierPurchases = (code: string) => api<{ items: SupplierPurchase[] }>(`/api/suppliers/${encodeURIComponent(code)}/purchases`).then((r) => r.items)
-export const fetchPerson = (kind: PersonKind, id: string) => listPeople(kind, { page: 1, pageSize: 1, q: id, status: '' }).then((r) => r.items.find((c) => c.id === id))
+export const fetchPerson = (kind: PersonKind, id: string) => listPeople(kind, { page: 1, pageSize: 1, q: id, status: '', filters: { flat: '1' } }).then((r) => r.items.find((c) => c.id === id))
 /** One product in several colours: every colour is its own row with its own price, stock and minimum; all saved together. */
 export const createProducts = (input: Record<string, unknown>) => api<{ rows: PersonRow[] }>('/api/products/batch', { method: 'POST', body: JSON.stringify(input) }).then((r) => r.rows)
 export const createPerson = (kind: PersonKind, input: Record<string, unknown>) => api<{ row: PersonRow }>(`/api/${kind}`, { method: 'POST', body: JSON.stringify(input) }).then((r) => r.row)
@@ -91,4 +95,7 @@ export function usePaged<T>(fetchPage: (p: { page: number; pageSize: number; q: 
   }
 }
 
-export const usePeopleList = (kind: PersonKind, enabled: boolean, onLoaded: (rows: PersonRow[]) => void) => usePaged<PersonRow>((p) => listPeople(kind, p), enabled, onLoaded, kind)
+export const usePeopleList = (kind: PersonKind, enabled: boolean, onLoaded: (rows: PersonRow[]) => void, filters: Record<string, string> = {}) => usePaged<PersonRow>((p) => listPeople(kind, { ...p, filters }), enabled, onLoaded, `${kind}|${JSON.stringify(filterParams(filters))}`)
+/** What exists in the database (the choices of the Position / Colour / Category / Unit filters). */
+export const employeeFacets = () => api<{ positions: string[] }>('/api/employees/facets')
+export const productFacets = () => api<{ colors: string[]; categories: string[]; units: string[] }>('/api/products/facets')

@@ -34,6 +34,7 @@ const listQuery = z.object({
   q: z.string().trim().max(100).default(''),
   status: z.enum(['On the way', 'Delivered', '']).default(''),
   client: z.string().trim().max(30).default(''),
+  product: z.string().trim().max(30).default(''), // only deliveries that carry this product (its code)
   from: date.or(z.literal('')).default(''),
   to: date.or(z.literal('')).default(''),
 })
@@ -66,16 +67,17 @@ async function shortage(client: import('pg').PoolClient, lines: z.infer<typeof b
 deliveriesRouter.get('/', read, needs(['Deliveries']), async (req, res) => {
   const p = listQuery.safeParse(req.query)
   if (!p.success) return fail(res, 400, 'BAD_REQUEST', 'Invalid page, size or filter')
-  const { page, pageSize, q, status, client, from, to } = p.data
+  const { page, pageSize, q, status, client, product, from, to } = p.data
   const where = `not d.deleted and ($1 = '' or d.code ilike $2 or c.company_name ilike $2 or d.notes ilike $2 or exists (select 1 from delivery_lines l join products pr on pr.id = l.product_id where l.delivery_id = d.id and (pr.name ilike $2 or pr.sku ilike $2)))
     and ($3 = '' or d.status = case $3 when 'Delivered' then 'delivered' else 'on_the_way' end) and ($4 = '' or c.code = $4)
-    and ($5 = '' or d.delivery_date >= $5::date) and ($6 = '' or d.delivery_date <= $6::date)`
-  const args = [q, likeOf(q), status, client, from, to]
+    and ($5 = '' or d.delivery_date >= $5::date) and ($6 = '' or d.delivery_date <= $6::date)
+    and ($7 = '' or exists (select 1 from delivery_lines l2 join products p2 on p2.id = l2.product_id where l2.delivery_id = d.id and p2.code = $7))`
+  const args = [q, likeOf(q), status, client, from, to, product]
   try {
     const total = (await query<{ n: number }>(`select count(*)::int as n ${FROM} where ${where}`, args)).rows[0].n
     const pages = Math.max(1, Math.ceil(total / pageSize))
     const current = Math.min(page, pages)
-    const { rows } = await query(`select ${COLUMNS} ${FROM} where ${where} order by d.delivery_date desc, d.delivery_time desc nulls last, d.code desc limit $7 offset $8`, [...args, pageSize, (current - 1) * pageSize])
+    const { rows } = await query(`select ${COLUMNS} ${FROM} where ${where} order by d.delivery_date desc, d.delivery_time desc nulls last, d.code desc limit $8 offset $9`, [...args, pageSize, (current - 1) * pageSize])
     res.json({ items: rows, total, page: current, pageSize, pages })
   } catch (err) { dbError(res, err, 'deliveries list') }
 })

@@ -27,16 +27,16 @@ function Party({ label, party }: { label: string; party: SheetParty }) {
   </div>
 }
 
-export default function InvoiceSheet({ data, live = false }: { data: SheetData; live?: boolean }) {
+export default function InvoiceSheet({ data, live = false, bare = false }: { data: SheetData; live?: boolean; bare?: boolean }) {
   const subtotal = round(data.items.reduce((n, i) => n + i.qty * i.price, 0))
   const total = round(subtotal - data.discount)
   const left = round(Math.max(0, total - data.paid))
   const meta = META[data.status]
   return <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col">
-    <div className="mb-2.5 flex items-center justify-between gap-2 print:hidden">
+    {!bare && <div className="mb-2.5 flex items-center justify-between gap-2 print:hidden">
       <span className={`text-sm font-semibold ${live ? 'text-white' : ''}`}>{live ? 'Live preview' : 'Invoice'}</span>
       <button type="button" className={live ? 'inline-flex min-h-10 items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-white/20 bg-white/10 px-3.5 text-sm font-medium text-white transition-colors hover:bg-white/20 sm:min-h-9' : button} onClick={() => window.print()}><Icon name="print"/>Print / Save PDF</button>
-    </div>
+    </div>}
     <article aria-label={`Invoice ${data.number}`} className="flex flex-1 flex-col rounded-xl border border-erp-line bg-white text-erp-text shadow-[0_1px_2px_rgba(0,0,0,.04),0_8px_24px_-12px_rgba(0,0,0,.14)] print:border-0 print:shadow-none">
       <header className="flex flex-wrap items-start justify-between gap-4 border-b border-erp-line px-6 py-4">
         <div className="min-w-0">

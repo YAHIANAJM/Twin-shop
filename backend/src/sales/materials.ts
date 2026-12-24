@@ -2,7 +2,7 @@ import { Router } from 'express'
 import { z } from 'zod'
 import { authenticateToken } from '../auth/middleware'
 import { pool, query } from '../db/pool'
-import { dbError, fail, likeOf, listQuery, needs, readLimit, softDelete, text, writeLimit } from '../people/parties'
+import { conditions, dbError, extraQuery, fail, likeOf, listQuery, needs, readLimit, softDelete, text, writeLimit } from '../people/parties'
 
 // Materials: what we buy from suppliers to make the clothes. Counted in a free unit (piece, kg, metre...).
 // Recording a purchase adds to the material's stock and keeps the price paid for one unit and the supplier's quote (devis), in one transaction.
@@ -32,9 +32,18 @@ materialsRouter.get('/', read, needs(PAGES), async (req, res) => {
   const p = listQuery.safeParse(req.query)
   if (!p.success) return fail(res, 400, 'BAD_REQUEST', 'Invalid page, size or filter')
   const { page, pageSize, q } = p.data
-  const where = "not m.deleted and ($1 = '' or m.name ilike $2 or m.code ilike $2)"
+  const x = extraQuery.safeParse(req.query)
+  if (!x.success) return fail(res, 400, 'BAD_REQUEST', 'Invalid filter')
+  const c = conditions("not m.deleted and ($1 = '' or m.name ilike $2 or m.code ilike $2)", [q, likeOf(q)])
+  c.value('m.unit::text = ?', x.data.unit)
+  c.value('m.supplier_id = (select id from suppliers where code = ?)', x.data.supplier)
+  if (x.data.level === 'out') c.raw('m.stock_qty <= 0')
+  else if (x.data.level === 'ok') c.raw('m.stock_qty > 0')
+  c.value('m.created_at::date >= ?::date', x.data.from)
+  c.value('m.created_at::date <= ?::date', x.data.to)
+  const where = c.where
   try {
-    const total = (await query<{ n: number }>(`select count(*)::int as n from materials m where ${where}`, [q, likeOf(q)])).rows[0].n
+    const total = (await query<{ n: number }>(`select count(*)::int as n from materials m where ${where}`, c.args)).rows[0].n
     const pages = Math.max(1, Math.ceil(total / pageSize))
     const current = Math.min(page, pages)
     const { rows } = await query(
@@ -42,7 +51,7 @@ materialsRouter.get('/', read, needs(PAGES), async (req, res) => {
               coalesce(s.company_name, '') as supplier,
               coalesce((select to_char(max(p.purchase_date), 'YYYY-MM-DD') from material_purchases p where p.material_id = m.id and not p.deleted), '') as "lastPurchase"
          from materials m left join suppliers s on s.id = m.supplier_id
-        where ${where} order by m.created_at desc, m.code desc limit $3 offset $4`, [q, likeOf(q), pageSize, (current - 1) * pageSize])
+        where ${where} order by m.created_at desc, m.code desc ${c.limit()}`, [...c.args, pageSize, (current - 1) * pageSize])
     res.json({ items: rows, total, page: current, pageSize, pages })
   } catch (err) { dbError(res, err, 'materials list') }
 })

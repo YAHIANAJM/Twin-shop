@@ -82,6 +82,15 @@ nav[aria-label='ERP modules']::-webkit-scrollbar, .overflow-x-auto::-webkit-scro
 nav[aria-label='ERP modules']::-webkit-scrollbar-thumb, .overflow-x-auto::-webkit-scrollbar-thumb, .erp-drawer-body::-webkit-scrollbar-thumb { background: #2B2B2B; border-radius: 999px; }
 nav[aria-label='ERP modules']::-webkit-scrollbar-track, .overflow-x-auto::-webkit-scrollbar-track, .erp-drawer-body::-webkit-scrollbar-track { background: transparent; }
 nav[aria-label='ERP modules']::-webkit-scrollbar-button, .overflow-x-auto::-webkit-scrollbar-button, .erp-drawer-body::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+/* The same thin black scrollbar inside every modal and drawer: no arrows, a transparent track, so the rounded corners of the box stay whole */
+@supports not selector(::-webkit-scrollbar) { dialog, dialog * { scrollbar-width: thin; scrollbar-color: #2B2B2B transparent; } }
+dialog::-webkit-scrollbar, dialog *::-webkit-scrollbar { width: 4px; height: 4px; }
+dialog::-webkit-scrollbar-thumb, dialog *::-webkit-scrollbar-thumb { background: #2B2B2B; border-radius: 999px; }
+dialog::-webkit-scrollbar-track, dialog *::-webkit-scrollbar-track { background: transparent; }
+dialog::-webkit-scrollbar-button, dialog *::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+/* an empty 16px stop at both ends of the track: the thumb never runs into the rounded corners of the box */
+dialog::-webkit-scrollbar-button:vertical:start:decrement, dialog::-webkit-scrollbar-button:vertical:end:increment,
+dialog *::-webkit-scrollbar-button:vertical:start:decrement, dialog *::-webkit-scrollbar-button:vertical:end:increment { display: block; width: 4px; height: 16px; background: transparent; }
 
 /* One look for every dropdown in the app (Chrome / Edge style the real menu; other browsers keep the normal one) */
 @supports (appearance: base-select) {
@@ -115,3 +124,7 @@ nav[aria-label='ERP modules']::-webkit-scrollbar-button, .overflow-x-auto::-webk
 @keyframes bell-shake { 0%, 50%, 100% { transform: scale(1.25) rotate(0); } 5%, 15%, 25%, 35% { transform: scale(1.25) rotate(-14deg); } 10%, 20%, 30%, 40% { transform: scale(1.25) rotate(14deg); } }
 .bell-alert { animation: bell-shake 2.4s ease-in-out infinite; transform-origin: 50% 20%; color: #17181A; }
 @media (prefers-reduced-motion: reduce) { .bell-alert { animation: none; transform: scale(1.25); } }
+
+/* the departure film after "Confirm delivery" */
+@keyframes erp-fade { from { opacity: 0 } to { opacity: 1 } }
+@keyframes erp-pop { 0% { transform: scale(.2); opacity: 0 } 100% { transform: scale(1); opacity: 1 } }
