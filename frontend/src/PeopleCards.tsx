@@ -22,7 +22,7 @@ const subtitle = (kind: PeopleKind, r: Entry) => kind === 'products'
   ? [r.position, r.department].filter(Boolean).join(' · ') + (r.cin ? `\nCIN ${r.cin}` : '')
   : [r.contact, r.phone].filter(Boolean).join(' · ')
 
-function ProductCard({ r: group, open, remove }: { r: Entry; open: (id: string) => void; remove?: (id: string) => void }) {
+function ProductCard({ r: group, open }: { r: Entry; open: (id: string) => void }) {
   // one card per product: the colour dots switch the code, stock, price and status shown
   const [sel, setSel] = useState<string>()
   const variants = variantsOf(group)
@@ -30,7 +30,7 @@ function ProductCard({ r: group, open, remove }: { r: Entry; open: (id: string) 
   const name = String(r.baseName || r.name || r.id)
   const stock = Number(r.stock) || 0
   const row = 'flex items-center justify-between gap-3 text-sm'
-  return <article aria-label={String(r.name ?? r.id)} className="grid gap-3.5 rounded-2xl bg-[#f2f1ef] px-5 py-5">
+  return <article aria-label={String(r.name ?? r.id)} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3.5 rounded-2xl bg-[#f2f1ef] px-5 py-5">
     <div className="relative mb-2 grid aspect-[4/5] place-items-center overflow-hidden rounded-xl bg-[#f2f1ef]">
       <ProductPicture src={personPicture(r, 'products')} on="grey" className="size-full"/>
       <span className={`absolute top-2.5 end-2.5 inline-flex items-center gap-1.5 rounded-full bg-white/90 px-2 py-0.5 text-xs font-semibold ${stock > 0 ? 'text-[#0f6b3c]' : 'text-[#b3261e]'}`}><i className={`size-1.5 rounded-full ${stock > 0 ? 'bg-[#1fa463]' : 'bg-[#d93a3a]'}`}/>{stock > 0 ? 'In stock' : 'Out of stock'}</span>
@@ -40,15 +40,15 @@ function ProductCard({ r: group, open, remove }: { r: Entry; open: (id: string) 
       <div className={row}><dt className="text-erp-muted">Available stock</dt><dd className="font-medium">{stock} units</dd></div>
       <div className={row}><dt className="text-erp-muted">Unit price</dt><dd className="font-medium">{cash(Number(r.price) || 0)}</dd></div>
     </dl>
-    <div className="flex gap-2"><button type="button" onClick={() => open(r.id)} className="inline-flex min-h-9 grow items-center justify-center rounded-lg border border-erp-line bg-white px-3 text-sm font-medium hover:bg-erp-bg">View details</button>{remove && <button type="button" onClick={() => remove(r.id)} aria-label={`Delete ${r.id}`} title="Delete" className="grid min-h-9 w-10 place-items-center rounded-lg border border-erp-line bg-white text-erp-muted hover:bg-[#fcebed] hover:text-[#b3261e]"><Icon name="trash" className="size-4"/></button>}</div>
+    <div className="flex gap-2"><button type="button" onClick={() => open(r.id)} className="inline-flex min-h-9 grow items-center justify-center rounded-lg border border-erp-line bg-white px-3 text-sm font-medium hover:bg-erp-bg">View details</button></div>
   </article>
 }
 
-function Card({ kind, r, open, remove }: { kind: PeopleKind; r: Entry; open: (id: string) => void; remove?: (id: string) => void }) {
+function Card({ kind, r, open }: { kind: PeopleKind; r: Entry; open: (id: string) => void }) {
   const name = String(r.name ?? r.id)
   const line = subtitle(kind, r)
   const act = 'grid min-h-11 flex-1 place-items-center text-erp-muted transition-colors hover:bg-white hover:text-erp-text focus-visible:outline-offset-[-4px]'
-  return <article aria-label={name} className="relative isolate grid w-full grid-rows-[124px_auto_auto_44px] overflow-hidden rounded-[28px] border border-white/70 bg-[#fafafa] shadow-[0_30px_38px_-17px_#00000020,0_8px_16px_-10px_#00000014] ring-1 ring-black/[.04]">
+  return <article aria-label={name} className="relative isolate grid w-full min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[124px_auto_auto_44px] overflow-hidden rounded-[28px] border border-white/70 bg-[#fafafa] shadow-[0_30px_38px_-17px_#00000020,0_8px_16px_-10px_#00000014] ring-1 ring-black/[.04]">
     <div className="mx-[5px] mt-[5px] overflow-hidden rounded-[23px] bg-[radial-gradient(ellipse_at_47%_40%,#f7f8f7_0%,#dcdcdc_45%,#b9b9b9_95%)]">
       <img src={`${import.meta.env.BASE_URL}cloud-cover.webp`} alt="" className="size-full object-cover grayscale" width="407" height="209" onError={(e) => { e.currentTarget.hidden = true }}/>
     </div>
@@ -65,13 +65,12 @@ function Card({ kind, r, open, remove }: { kind: PeopleKind; r: Entry; open: (id
     </dl>
     <div className="flex items-stretch divide-x divide-[#e9e9e9] border-t border-[#eee] bg-[#f4f4f4]" role="group" aria-label="Actions">
       {r.phone ? <a className={act} href={`tel:${r.phone}`} aria-label={`Call ${name}`} title="Call"><Icon name="phone" className="size-4"/></a> : null}
-      {remove && <button type="button" className={`${act} hover:!text-[#b3261e]`} onClick={() => remove(r.id)} aria-label={`Delete ${r.id}`} title="Delete"><Icon name="trash" className="size-4"/></button>}
       <button type="button" className={act} onClick={() => open(r.id)} aria-label={`Open ${r.id}`} title="Open"><Icon name="right" className="size-4"/></button>
     </div>
   </article>
 }
 
-export default function PeopleCards({ kind, name, rows, open, server, toolbar, remove, filters = [], period }: { period?: Period; filters?: TableFilter[]; remove?: (id: string) => void; toolbar?: ReactNode; kind: PeopleKind; name: string; rows: Entry[]; open: (id: string) => void; server?: ServerPaging }) {
+export default function PeopleCards({ kind, name, rows, open, server, toolbar, filters = [], period }: { period?: Period; filters?: TableFilter[]; toolbar?: ReactNode; kind: PeopleKind; name: string; rows: Entry[]; open: (id: string) => void; server?: ServerPaging }) {
   const [query, setQuery] = useState(server?.query ?? '')
   const [page, setPage] = useState(1)
   const [size, setSize] = useState(8)
@@ -81,7 +80,7 @@ export default function PeopleCards({ kind, name, rows, open, server, toolbar, r
   const pageSize = server ? server.size : size
   const active = Math.min(server ? server.page : page, Math.max(1, Math.ceil(total / pageSize)))
   const shown = server ? found : found.slice((active - 1) * pageSize, active * pageSize)
-  return <section aria-label={name} aria-busy={server?.loading} className={`grid gap-4 ${server?.loading ? 'opacity-70' : ''}`}>
+  return <section aria-label={name} aria-busy={server?.loading} className={`@container grid gap-4 ${server?.loading ? 'opacity-70' : ''}`}>
     <div className="flex flex-wrap items-center gap-2">
       <label className="relative min-w-0 grow basis-48"><Icon name="search" className="absolute top-3 start-3 size-4 text-erp-muted"/><input aria-label={`Search ${name}`} placeholder={`Search ${name.toLowerCase()}…`} className={`${control} ps-9`} value={query} onChange={(e) => { setQuery(e.target.value); setPage(1); server?.onQuery(e.target.value) }}/></label>
       {server && (() => {
@@ -93,8 +92,8 @@ export default function PeopleCards({ kind, name, rows, open, server, toolbar, r
       })()}
       {toolbar}
     </div>
-    {server?.skeleton ? <div aria-hidden="true" className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-x-5 gap-y-6">{Array.from({ length: 8 }, (_, i) => <div key={i} className="overflow-hidden rounded-2xl border border-erp-line bg-white p-1.5"><Bone className="h-[124px] w-full rounded-xl"/><div className="-mt-12 grid justify-items-center gap-2 px-3 pb-3"><Bone className="size-24 rounded-full border-4 border-white"/><Bone className="h-5 w-36"/><Bone className="h-4 w-28"/><Bone className="mt-3 h-14 w-full rounded-xl"/></div><Bone className="mt-1 h-10 w-full rounded-lg"/></div>)}</div>
-      : shown.length ? <div className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-x-5 gap-y-6">{shown.map((r) => kind === 'products' ? <ProductCard key={r.id} r={r} open={open} remove={remove}/> : <Card key={r.id} kind={kind} r={r} open={open} remove={remove}/>)}</div>
+    {server?.skeleton ? <div aria-hidden="true" className="grid grid-cols-1 gap-5 @md:grid-cols-2 @2xl:grid-cols-[repeat(4,minmax(0,1fr))]">{Array.from({ length: 8 }, (_, i) => <div key={i} className="overflow-hidden rounded-2xl border border-erp-line bg-white p-1.5"><Bone className="h-[124px] w-full rounded-xl"/><div className="-mt-12 grid justify-items-center gap-2 px-3 pb-3"><Bone className="size-24 rounded-full border-4 border-white"/><Bone className="h-5 w-36"/><Bone className="h-4 w-28"/><Bone className="mt-3 h-14 w-full rounded-xl"/></div><Bone className="mt-1 h-10 w-full rounded-lg"/></div>)}</div>
+      : shown.length ? <div className="grid grid-cols-1 gap-5 @md:grid-cols-2 @2xl:grid-cols-[repeat(4,minmax(0,1fr))]">{shown.map((r) => kind === 'products' ? <ProductCard key={r.id} r={r} open={open}/> : <Card key={r.id} kind={kind} r={r} open={open}/>)}</div>
       : <p className="rounded-2xl border border-erp-line px-4 py-10 text-center text-sm text-erp-muted">No matching {name.toLowerCase()}.</p>}
     <FooterPager>{server?.skeleton ? <PagerSkeleton/> : <Pager total={total} page={active} size={pageSize} onPage={(n) => (server ? server.onPage(n) : setPage(n))} onSize={(n) => { if (server) server.onSize(n); else { setSize(n); setPage(1) } }}/>}</FooterPager>
   </section>

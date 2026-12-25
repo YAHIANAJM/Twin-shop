@@ -61,6 +61,18 @@ materialsRouter.get('/lookup', read, needs(PAGES), async (_req, res) => {
   try { res.json({ items: (await query('select code as id, name, unit from materials where not deleted order by name limit 2000')).rows }) } catch (err) { dbError(res, err, 'materials lookup') }
 })
 
+// GET /api/materials/summary -> the big numbers of the Stock Overview: how many materials, what they are worth, how many are empty, how many purchases
+materialsRouter.get('/summary', read, needs(PAGES), async (_req, res) => {
+  try {
+    const { rows } = await query<{ count: number; value: number; empty: number; purchases: number }>(
+      `select (select count(*)::int from materials where not deleted) as count,
+              (select coalesce(sum(stock_qty * unit_cost), 0)::float8 from materials where not deleted) as value,
+              (select count(*)::int from materials where not deleted and stock_qty <= 0) as empty,
+              (select count(*)::int from material_purchases p join materials m on m.id = p.material_id where not p.deleted and not m.deleted) as purchases`)
+    res.json(rows[0])
+  } catch (err) { dbError(res, err, 'materials summary') }
+})
+
 // GET /api/materials/purchases -> the latest purchases of every material (the Expenses page shows them beside the other expenses)
 materialsRouter.get('/purchases', read, needs(['Stock Overview', 'Expenses']), async (_req, res) => {
   try {

@@ -8,6 +8,9 @@ export type PurchaseInput = { material: string; unit: string; supplier?: string;
 type Page = { items: MaterialRow[]; total: number; page: number; pageSize: number; pages: number }
 
 export const listMaterials = (p: { page: number; pageSize: number; q: string; filters?: Record<string, string> }) => api<Page>(`/api/materials?${new URLSearchParams({ page: String(p.page), pageSize: String(p.pageSize), q: p.q, ...Object.fromEntries(Object.entries(p.filters ?? {}).filter(([, v]) => v !== '')) })}`)
+export type MaterialsSummary = { count: number; value: number; empty: number; purchases: number }
+/** The big numbers of the Stock Overview (all materials, not only the page on screen). */
+export const materialsSummary = () => api<MaterialsSummary>('/api/materials/summary')
 export const lookupMaterials = () => api<{ items: { id: string; name: string; unit: string }[] }>('/api/materials/lookup').then((r) => r.items)
 export const listPurchases = (code: string) => api<{ items: Purchase[] }>(`/api/materials/${encodeURIComponent(code)}/purchases`).then((r) => r.items)
 export type PurchaseLine = { id: string; materialId: string; material: string; date: string; supplier: string; qty: number; unit: string; unitPrice: number; total: number; paid: number; status: string }
