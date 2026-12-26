@@ -35,6 +35,7 @@ const icons: Record<string, ReactNode> = {
   search: <><circle cx="10.5" cy="10.5" r="5.7"/><path d="m15 15 4.5 4.5"/></>,
   bell: <><path d="M4 17h16l-2-3V9a6 6 0 0 0-12 0v5Zm6 3h4"/></>,
   down: <path d="m6 9 6 6 6-6"/>, right: <path d="m9 6 6 6-6 6"/>, left: <path d="m15 6-6 6 6 6"/>,
+  downLeft: <path d="M18 6 6 18M16 18H6V8"/>, factory: <><path d="M3 21V9l6 4V9l6 4V5h3l1 5h2v11zM7 17h2m3 0h2m3 0h2"/></>,
   plus: <path d="M12 5v14M5 12h14"/>, upRight: <path d="M6 18 18 6M8 6h10v10"/>, arrow: <path d="M4 12h15m-5-5 5 5-5 5"/>,
   panel: <><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></>,
   warning: <><path d="m12 3 10 18H2Zm0 6v5m0 3h.01"/></>,
@@ -45,7 +46,7 @@ const icons: Record<string, ReactNode> = {
 }
 export function Icon({ name, className = 'size-[18px]' }: { name: string; className?: string }) {
   // Arrows that point left/right are mirrored when the page is right-to-left (Arabic).
-  const mirror = ['left', 'right', 'arrow', 'upRight'].includes(name) ? 'rtl:-scale-x-100' : ''
+  const mirror = ['left', 'right', 'arrow', 'upRight', 'downLeft'].includes(name) ? 'rtl:-scale-x-100' : ''
   return <svg aria-hidden="true" className={`shrink-0 ${mirror} ${className}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{icons[name] ?? icons.doc}</svg>
 }
 export const button = 'inline-flex min-h-10 items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-erp-line bg-white px-3.5 text-sm font-medium text-erp-text shadow-[0_1px_1px_rgba(0,0,0,.03)] transition-colors hover:bg-erp-bg sm:min-h-9'
@@ -54,7 +55,7 @@ export const control = 'min-h-10 w-full min-w-0 rounded-lg border border-erp-lin
 export const flat = 'grid size-11 shrink-0 place-items-center rounded-lg text-erp-muted hover:bg-erp-bg'
 export const card = 'rounded-2xl border border-erp-line bg-white'
 export function Badge({ value }: { value: string }) {
-  const color = /^(Paid|Active|Confirmed|Delivered|Approved|Present|In stock|Locked)$/.test(value) ? 'bg-[#e7f2ed] text-[#21604d]' : /Overdue|Absent|Out of stock/.test(value) ? 'bg-[#fcebed] text-[#9b3545]' : /Partially|Late|Unpaid|Pending|On the way/.test(value) ? 'bg-[#fff2de] text-[#794b13]' : 'bg-[#edf0f5] text-[#45556e]'
+  const color = /^(Paid|Active|Confirmed|Delivered|Approved|Present|In stock|Locked|Done)$/.test(value) ? 'bg-[#e7f2ed] text-[#21604d]' : /Overdue|Absent|Out of stock/.test(value) ? 'bg-[#fcebed] text-[#9b3545]' : /Partially|Late|Unpaid|Pending|On the way|In progress/.test(value) ? 'bg-[#fff2de] text-[#794b13]' : 'bg-[#edf0f5] text-[#45556e]'
   return <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-1 text-xs font-semibold ${color}`}><span className="size-1.5 rounded-full bg-current"/>{value}</span>
 }
 

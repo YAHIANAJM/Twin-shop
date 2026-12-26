@@ -1,6 +1,7 @@
 import express, { Router } from 'express'
 import { rateLimit } from 'express-rate-limit'
 import { authenticateToken } from '../auth/middleware'
+import { readLimit, writeLimit } from '../people/parties'
 import { activeSession, endSession, runChat, sessionItems, type ChatEvent } from './chat'
 import { GroqError, SpeechError, elevenSpeak, groqConfigured, groqTranscribe, speechConfigured } from './groq'
 
@@ -22,7 +23,7 @@ const limiter = rateLimit({
 const busy = new Set<string>()
 
 // The current chat (if any) so the window can show it when it opens.
-assistantRouter.get('/session', async (req, res) => {
+assistantRouter.get('/session', readLimit(), async (req, res) => {
   try {
     const s = await activeSession(req.user!.sub)
     res.json({ configured: groqConfigured(), tts: speechConfigured(), session: s, items: s ? await sessionItems(s.id, { user: req.user! }) : [] })
@@ -33,7 +34,7 @@ assistantRouter.get('/session', async (req, res) => {
 })
 
 // "New chat": forget the current conversation now.
-assistantRouter.post('/new', async (req, res) => {
+assistantRouter.post('/new', writeLimit(), async (req, res) => {
   await endSession(req.user!.sub)
   res.json({ ok: true })
 })

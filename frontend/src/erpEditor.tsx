@@ -5,29 +5,55 @@ import { amount, cash, day, expenseCategories, linked, nameOf, next, noteLeft, o
 import { Field, Icon, Modal, button, control, flat, primary } from './erpUI'
 import InvoiceSheet, { billStatus, buildSheet } from './InvoicePreview'
 import { ReceiptTicket } from './PaymentReceipt'
+import TimeField from './TimeField'
 
-/** The work day starts at 08:00: arriving at 11:00 is 3 hours late. The two fields below follow each other. */
-const WORK_START = 8
-const toTime = (hours: number) => { const m = Math.round((WORK_START + hours) * 60); return `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}` }
-const toHours = (time: string) => { const [h, m] = time.split(':').map(Number); return Number.isFinite(h) && Number.isFinite(m) ? Math.max(0, Math.round(((h * 60 + m) / 60 - WORK_START) * 100) / 100) : 0 }
+/** The work day starts at 08:00 and has a lunch pause from 13:00 to 14:00 (never shown, but never counted as lateness): arriving at 11:00 is 3 hours late, arriving at 15:00 is 6 hours late. The two fields below follow each other. */
+const WORK_START = 8, PAUSE_START = 13, PAUSE_MINUTES = 60
+const toTime = (hours: number) => { const late = Math.round(hours * 60), m = WORK_START * 60 + late + (late > (PAUSE_START - WORK_START) * 60 ? PAUSE_MINUTES : 0); return `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}` }
+const toHours = (time: string) => {
+  const [h, m] = time.split(':').map(Number)
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return 0
+  const at = h * 60 + m, pause = Math.min(PAUSE_MINUTES, Math.max(0, at - PAUSE_START * 60))
+  return Math.max(0, Math.round((at - WORK_START * 60 - pause) / 60 * 100) / 100)
+}
 /** Late: the time he came, or the hours he was late / missed. Typing one fills the other. */
-function LateInputs({ suffix = '', late = 0, arrival = '' }: { suffix?: string; late?: number; arrival?: string }) {
+function LateInputs({ suffix = '', late = 0, arrival = '', stack = false }: { suffix?: string; late?: number; arrival?: string; stack?: boolean }) {
   const [hours, setHours] = useState(late > 0 ? String(late) : '')
   const [time, setTime] = useState(arrival || (late > 0 ? toTime(late) : ''))
-  return <div className="col-span-full grid grid-cols-2 gap-2">
-    <Field label="Arrival time"><input className={control} type="time" name={`arrival${suffix}`} value={time} onChange={(e) => { setTime(e.target.value); setHours(e.target.value ? String(toHours(e.target.value)) : '') }}/></Field>
-    <Field label="Hours late (missed)"><input className={control} type="number" min="0" max="24" step=".25" name={`late${suffix}`} value={hours} onChange={(e) => { setHours(e.target.value); setTime(e.target.value !== '' ? toTime(Number(e.target.value)) : '') }}/></Field>
-    <p className="col-span-2 -mt-1 text-xs text-erp-muted">Work starts at 08:00. Enter the arrival time, or the hours he was late.</p>
+  return <div className={`col-span-full grid gap-2 ${stack ? 'grid-cols-1' : 'grid-cols-2'}`}>
+    <div className="grid min-w-0 gap-1.5 text-sm font-medium"><span>Arrival time</span><TimeField name={`arrival${suffix}`} label="Arrival time" value={time} onChange={(v) => { setTime(v); setHours(v ? String(toHours(v)) : '') }}/></div>
+    <Field label="Hours late"><input className={control} type="number" min="0" max="24" step=".25" name={`late${suffix}`} value={hours} onChange={(e) => { setHours(e.target.value); setTime(e.target.value !== '' ? toTime(Number(e.target.value)) : '') }}/></Field>
+    <p className={`-mt-1 text-xs ${time && time < '08:00' ? 'font-medium text-[#9a5b00]' : 'text-erp-muted'} ${stack ? '' : 'col-span-2'}`}>{time && time < '08:00' ? 'Before 08:00 is not late: pick the time on the 24-hour list (for 4 PM choose 16).' : 'Work starts at 08:00. Enter the arrival time, or the hours late: one fills the other.'}</p>
   </div>
+}
+/** On leave inside the attendance table: the time he left, in the arrival / left-at cell. */
+function LeaveCell({ suffix, leftAt = '', name }: { suffix: string; leftAt?: string; name: string }) {
+  const [time, setTime] = useState(leftAt)
+  return <td className="px-2 py-3 align-top"><TimeField name={`leftat${suffix}`} label={`Left at of ${name}`} value={time} onChange={setTime}/></td>
+}
+/** Late inside the attendance table: two cells of the same row (arrival time, hours late); typing one fills the other. */
+function LateCells({ suffix, late = 0, arrival = '', name }: { suffix: string; late?: number; arrival?: string; name: string }) {
+  const [hours, setHours] = useState(late > 0 ? String(late) : '')
+  const [time, setTime] = useState(arrival || (late > 0 ? toTime(late) : ''))
+  const early = time !== '' && time < '08:00'
+  return <>
+    <td className="px-2 py-3 align-top"><TimeField name={`arrival${suffix}`} label={`Arrival time of ${name}`} value={time} onChange={(v) => { setTime(v); setHours(v ? String(toHours(v)) : '') }}/>{early && <p className="mt-1 text-xs font-medium text-[#9a5b00]">Before 08:00 is not late (4 PM = 16).</p>}</td>
+    <td className="px-2 py-3 align-top"><input aria-label={`Hours late of ${name}`} className={control} type="number" min="0" max="24" step=".25" name={`late${suffix}`} placeholder="Hours" value={hours} onChange={(e) => { setHours(e.target.value); setTime(e.target.value !== '' ? toTime(Number(e.target.value)) : '') }}/></td>
+  </>
+}
+/** On leave: the time he left. */
+function LeaveInputs({ suffix = '', leftAt = '' }: { suffix?: string; leftAt?: string }) {
+  const [time, setTime] = useState(leftAt)
+  return <div className="col-span-full grid min-w-0 gap-1.5 text-sm font-medium"><span>Left at</span><TimeField name={`leftat${suffix}`} label="Left at" value={time} onChange={setTime}/></div>
 }
 const methods = ['Bank transfer', 'Cash', 'Check', 'Card']
 const attendanceStatuses = ['Present', 'Absent', 'Late', 'On Leave']
 const prefixes: Partial<Record<Key, string>> = { clients:'CL',suppliers:'SUP',products:'PR',categories:'CAT',expenses:'EXP',employees:'EMP',users:'USR',attendance:'ATT',payroll:'PRL',movements:'STK' }
-export type EditState = { key: Key; id?: string; party?: string; invoice?: string; links?: string[]; date?: string; bulk?: boolean; scan?: boolean; adjust?: boolean; product?: string }
+export type EditState = { key: Key; id?: string; party?: string; invoice?: string; links?: string[]; date?: string; bulk?: boolean; scan?: boolean; adjust?: boolean; product?: string; colourOf?: string }
 type Props = { store: Store; edit: EditState; close: () => void; commit: (store: Store, name: string, detail: string) => void; workspace?: string; notify?: (text: string) => void }
 export default function Editor({ store, edit, close, commit, workspace = 'Twin Shop', notify }: Props) {
   const key = edit.key === 'stock' ? 'movements' : edit.key
-  const existing = 'id' in edit ? (store[key] as {id:string}[]).find((e) => e.id === edit.id) : undefined
+  const existing = 'id' in edit ? ((store as unknown as Record<string, {id:string}[]>)[key] ?? []).find((e) => e.id === edit.id) : undefined
   const record = existing as Entry | undefined
   const note = key === 'deliveries' ? existing as Delivery | undefined : undefined
   const bill = key === 'invoices' ? existing as Bill | undefined : undefined
@@ -50,9 +76,9 @@ export default function Editor({ store, edit, close, commit, workspace = 'Twin S
   const [scanTotal, setScanTotal] = useState(bill && scan ? String(bill.total) : '')
   // the payment form is controlled too: the receipt on the right is printed from what is typed
   const [payDate, setPayDate] = useState(edit.date ?? day())
-  const [payAmount, setPayAmount] = useState('')
-  const [payMethod, setPayMethod] = useState(methods[0])
-  const [payRef, setPayRef] = useState('')
+  // one payment can be made with several methods at once (5,000 cash + 2,000 card + 3,000 check): one part per method
+  const [parts, setParts] = useState<{ method: string; amount: string; reference: string }[]>([{ method: methods[0], amount: '', reference: '' }])
+  const setPart = (i: number, change: Partial<{ method: string; amount: string; reference: string }>) => setParts((prior) => prior.map((x, j) => j === i ? { ...x, ...change } : x))
   const [payNotes, setPayNotes] = useState('')
   const setError = (message: string) => { if (message) toast(message, true) } // errors show as a toast, never inside the form
   const [saving, setSaving] = useState(false)
@@ -60,6 +86,12 @@ export default function Editor({ store, edit, close, commit, workspace = 'Twin S
   const [oneEmployee, setOneEmployee] = useState(String(record?.employee ?? edit.party ?? '')) // attendance (one record): the employee chosen
   const [oneStatus, setOneStatus] = useState(String(record?.status ?? 'Present')) // attendance (one record): the status chosen
   const [rowStatus, setRowStatus] = useState<Record<string, string>>({})
+  const [rowNight, setRowNight] = useState<Record<string, boolean>>({}) // attendance: who works the night shift (overtime) that day
+  const [rowHours, setRowHours] = useState<Record<string, string>>({}) // attendance: the overtime hours typed per employee
+  const [rowCost, setRowCost] = useState<Record<string, string>>({}) // attendance: the cost of one overtime hour (DH), typed per employee
+  const resetRows = () => { setRowStatus({}); setRowNight({}); setRowHours({}); setRowCost({}) }
+  const roster = store.employees.filter((e) => e.status === 'Active')
+  const stateOf = (e: Entry) => rowStatus[String(e.id)] ?? String(store.attendance.find((a) => a.employee === e.id && a.date === rosterDate)?.status ?? 'Present')
   const [file, setFile] = useState<File>()
   const [preview, setPreview] = useState('')
   useEffect(() => {
@@ -69,6 +101,12 @@ export default function Editor({ store, edit, close, commit, workspace = 'Twin S
   const validBill = store.invoices.find((b) => b.id === billId)
   const validNote = validBill ? undefined : store.deliveries.find((d) => d.id === billId && !linked(store, d.id)) // a delivery note paid on its own
   const dueNow = validBill ? remaining(store, validBill) : validNote ? noteLeft(store, validNote) : 0
+  // a payment only covers what has been handed over: delivery notes still "On the way" are not payable yet
+  const waiting = validBill ? validBill.links.map((id) => store.deliveries.find((d) => d.id === id)).filter((d): d is Delivery => !!d && !d.confirmed) : validNote && !validNote.confirmed ? [validNote] : []
+  const waitingIds = waiting.map((d) => d.id).join(', ')
+  const payableNow = !waiting.length ? dueNow : validBill ? Math.max(0, round(validBill.links.map((id) => store.deliveries.find((d) => d.id === id)).filter((d): d is Delivery => !!d && d.confirmed).reduce((n, d) => n + amount(d), 0) - paid(store, validBill))) : 0
+  const payValue = round(parts.reduce((n, x) => n + (Number(x.amount) || 0), 0))
+  const balance = validBill || validNote ? Math.max(0, round(dueNow - payValue)) : 0
   const payOptions = [...store.invoices.filter((b) => b.type === 'Sales' && (!party || b.party === party) && remaining(store, b) > 0)]
   const old = (name: string) => record?.[name] ?? ''
   const field = (label: string, node: ReactNode) => <Field label={label}>{node}</Field>
@@ -161,11 +199,21 @@ export default function Editor({ store, edit, close, commit, workspace = 'Twin S
     {field('Client', <select required className={control} value={party} onChange={(e) => { setParty(e.target.value); setBillId('') }}>{option('', 'Select a client')}{store.clients.map((c) => option(c.id, String(c.name)))}</select>)}
     {field('Pay', <select required value={billId} className={control} disabled={!party} onChange={(e) => setBillId(e.target.value)}>{option('', party ? (payOptions.length ? 'Select an invoice' : 'No invoice is waiting for payment') : 'Select a client first')}{payOptions.map((o) => option(o.id, `${o.id} · ${cash(remaining(store, o))} due`))}</select>)}
     {(validBill || validNote) && <div className="rounded-lg bg-erp-bg p-3 text-sm"><strong>{nameOf(store, validBill?.party ?? validNote?.party)}</strong> · {validBill ? 'Invoice' : 'Delivery note (BL)'} · Outstanding: {cash(dueNow)}</div>}
-    <div className="grid grid-cols-[9.5rem_minmax(0,1fr)] gap-3">
-      <UploadTile file={file} onFile={setFile} preview={preview} label="Proof of payment" hint="Check, slip or receipt photo"/>
-      <div className="grid content-start gap-3">{field('Payment method', <select className={control} name="method" value={payMethod} onChange={(e) => setPayMethod(e.target.value)}>{methods.map((m) => option(m,m))}</select>)}{field('Reference number', <input className={control} name="reference" value={payRef} onChange={(e) => setPayRef(e.target.value)}/>)}</div>
-    </div>
-    <div className="grid grid-cols-2 gap-3">{field('Date', <input className={control} name="date" type="date" required value={payDate} onChange={(e) => setPayDate(e.target.value)}/>)}{field('Payment amount', <input className={control} name="total" type="number" required min="0.01" step=".01" value={payAmount} onChange={(e) => setPayAmount(e.target.value)}/>)}</div>
+    {field('Date', <input className={control} name="date" type="date" required value={payDate} onChange={(e) => setPayDate(e.target.value)}/>)}
+    {waiting.length > 0 && <p role="status" className="rounded-lg bg-[#fff4e0] p-3 text-sm text-[#9a5b00]">{payableNow <= 0 ? `Nothing can be paid yet: the products of ${waitingIds} are still on the way.` : `${cash(payableNow)} can be paid now. The products of ${waitingIds} are still on the way.`}</p>}
+    <fieldset className="grid gap-2.5 rounded-xl border border-erp-line p-3"><legend className="px-2 text-sm font-semibold">How it is paid</legend>
+      {parts.map((part, i) => <div key={i} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2 rounded-xl bg-erp-bg p-2.5">
+        {field('Payment method', <select className={control} value={part.method} onChange={(e) => setPart(i, { method: e.target.value })}>{methods.map((m) => option(m, m))}</select>)}
+        {field('Amount', <input className={control} type="number" min="0.01" step=".01" inputMode="decimal" placeholder="0" value={part.amount} onChange={(e) => setPart(i, { amount: e.target.value })}/>)}
+        <div className="col-span-2 flex items-end gap-2"><div className="min-w-0 grow">{field('Reference number', <input className={control} value={part.reference} onChange={(e) => setPart(i, { reference: e.target.value })}/>)}</div>
+          {parts.length > 1 && <button type="button" className={`${button} shrink-0`} aria-label={`Remove ${part.method}`} onClick={() => setParts((prior) => prior.filter((_, j) => j !== i))}><Icon name="close" className="size-4"/>Remove</button>}</div>
+      </div>)}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <button type="button" className={button} onClick={() => setParts((prior) => [...prior, { method: methods.find((m) => !prior.some((x) => x.method === m)) ?? methods[0], amount: '', reference: '' }])}><Icon name="plus" className="size-4"/>Add another method</button>
+        {(validBill || validNote) && <button type="button" className={button} onClick={() => setParts((prior) => prior.map((x, j) => j === prior.length - 1 ? { ...x, amount: String(Math.max(0, round(dueNow - prior.slice(0, -1).reduce((n, y) => n + (Number(y.amount) || 0), 0)))) } : x))}>Fill the rest ({cash(Math.max(0, round(dueNow - parts.slice(0, -1).reduce((n, y) => n + (Number(y.amount) || 0), 0))))})</button>}
+      </div>
+      {(validBill || validNote) && <p className={`flex items-center justify-between rounded-lg px-3 py-2 text-sm ${payValue > dueNow ? 'bg-[#fcebed] text-[#903546]' : 'bg-erp-bg'}`}><span>Paid now <strong>{cash(payValue)}</strong> of {cash(dueNow)}</span><span>{payValue > dueNow ? `Over by ${cash(round(payValue - dueNow))}` : `Left after: ${cash(balance)}`}</span></p>}
+    </fieldset>
   </>
   else if (key === 'movements') fields = <>
     {grid(<>{field('Movement type', <select className={control} value={kind} onChange={(e) => setKind(e.target.value)}>{['Purchase receipt','Stock out','Adjustment in','Adjustment out'].map((n) => option(n,n))}</select>)}{related('product','Product',store.products,false,edit.party)}{field('Quantity',<input type="number" required min="1" step="1" className={control} value={qty || ''} onChange={(e) => setQty(Number(e.target.value))}/>)}{dateInput()}</>)}
@@ -178,23 +226,50 @@ export default function Editor({ store, edit, close, commit, workspace = 'Twin S
   else if (key === 'employees') fields = <>{text('name','Full name',true)}{grid(<>{text('cin','CIN (national ID card)',true)}{text('phone','Phone',false,'tel')}{text('position','Position',true)}{dateInput('date','Employment date')}{number('rate','Salary per day (DH)')}{select('status','Status',['Active','Inactive'])}</>)}{attachment('Employee document (optional)')}</>
   else if (key === 'attendance') fields = <>
     {edit.bulk ? <>
-      <fieldset className="grid gap-2 rounded-xl border border-erp-line px-3 pb-3 pt-1"><legend className="px-2 text-sm font-semibold">Employees</legend>
-        {store.employees.filter((e) => e.status === 'Active').map((e) => {
-          const done = store.attendance.find((a) => a.employee === e.id && a.date === rosterDate)
-          const state = rowStatus[String(e.id)] ?? String(done?.status ?? 'Present')
-          return <div key={`${e.id}-${rosterDate}`} className="grid grid-cols-2 items-end gap-2 rounded-lg border border-erp-line p-2.5 sm:grid-cols-[2fr_1.3fr_1fr]">
-            <div className="col-span-2 min-w-0 sm:col-span-1"><p className="truncate text-sm font-semibold">{e.name}</p><p className="truncate text-xs text-erp-muted">{[e.position, e.id].filter(Boolean).join(' · ')}</p></div>
-            {field('Attendance status', <select name={`status_${e.id}`} className={control} value={state} onChange={(ev) => setRowStatus((r) => ({ ...r, [String(e.id)]: ev.target.value }))}>{attendanceStatuses.map((s) => option(s, s))}</select>)}
-            {state === 'Late'
-              ? <LateInputs key={`late-${e.id}-${rosterDate}`} suffix={`_${e.id}`} late={Number(done?.late ?? 0)} arrival={String(done?.arrival ?? '')}/>
-              : e.hasOvertime ? field(`Overtime hours · ${cash(Number(e.overtimeRate))}/h`, <input key={`ot-${e.id}-${rosterDate}`} name={`overtime_${e.id}`} className={control} type="number" min="0" step=".25" defaultValue={String(done?.overtime ?? e.overtimeHours ?? 0)}/>) : <span className="hidden sm:block"/>}
-          </div>
-        })}
-        {!store.employees.some((e) => e.status === 'Active') && <p className="rounded-lg border border-dashed border-erp-line px-3 py-6 text-center text-sm text-erp-muted">No active employee yet. Add employees first.</p>}
-      </fieldset>
+      {/* the day being filled: previous / next day around the date, and a "Today" shortcut */}
+      <div role="group" aria-label="Day" className="flex flex-wrap items-center gap-1.5">
+        <button type="button" aria-label="Previous day" className={`${button} !px-2.5`} onClick={() => { setRosterDate(offset(-1, rosterDate)); resetRows() }}><Icon name="left" className="size-4"/></button>
+        <input form="attendance-form" name="date" type="date" required aria-label="Date" className={`${control} !w-auto`} value={rosterDate} onChange={(e) => { if (e.target.value) { setRosterDate(e.target.value); resetRows() } }}/>
+        <button type="button" aria-label="Next day" className={`${button} !px-2.5`} onClick={() => { setRosterDate(offset(1, rosterDate)); resetRows() }}><Icon name="right" className="size-4"/></button>
+        {rosterDate !== day() && <button type="button" className={button} onClick={() => { setRosterDate(day()); resetRows() }}>Today</button>}
+      </div>
+      {/* one row per employee: the extra cells of Late / On Leave and the night shift open in the same row */}
+      <div className="rounded-xl border border-erp-line">
+        <table className="w-full min-w-[62rem] table-fixed border-collapse text-sm">
+          <colgroup><col className="w-[15%]"/><col className="w-[13%]"/><col className="w-[14%]"/><col className="w-[9%]"/><col className="w-[10%]"/><col className="w-[10%]"/><col className="w-[12%]"/><col className="w-[17%]"/></colgroup>
+          <thead><tr className="text-start text-xs text-erp-muted">{['Employee', 'Attendance status', 'Arrival / left at', 'Hours late', 'Night shift', 'Overtime hours', 'DH per hour', 'Total'].map((h) => <th key={h} scope="col" className="px-2 py-2.5 text-start font-medium first:ps-3">{h}</th>)}</tr></thead>
+          <tbody>
+            {roster.map((e) => {
+              const done = store.attendance.find((a) => a.employee === e.id && a.date === rosterDate)
+              const state = stateOf(e)
+              const id = String(e.id)
+              // the night shift (overtime) of the day: on when the record already has overtime. The hours and the cost of one hour are typed freely, per employee and per day
+              const night = rowNight[id] ?? (done ? Number(done.overtime) > 0 : false)
+              const hours = rowHours[id] ?? (Number(done?.overtime) > 0 ? String(done?.overtime) : '')
+              const cost = rowCost[id] ?? (Number(done?.overtimeRate) > 0 ? String(done?.overtimeRate) : '')
+              const dash = <span className="text-erp-muted">—</span>
+              const can = state === 'Present' || state === 'Late'
+              return <tr key={`${e.id}-${rosterDate}`} className="border-t border-erp-line first:border-t-0">
+                <td className="py-3 ps-3 pe-2 align-top"><p className="truncate font-semibold">{e.name}</p><p className="truncate text-xs text-erp-muted">{[e.position, e.id].filter(Boolean).join(' · ')}</p></td>
+                <td className="px-2 py-3 align-top"><select name={`status_${e.id}`} aria-label={`Attendance status of ${String(e.name)}`} className={control} value={state} onChange={(ev) => setRowStatus((r) => ({ ...r, [id]: ev.target.value }))}>{attendanceStatuses.map((v) => option(v, v))}</select></td>
+                {state === 'Late' ? <LateCells key={`late-${e.id}-${rosterDate}`} suffix={`_${e.id}`} name={String(e.name)} late={Number(done?.late ?? 0)} arrival={String(done?.arrival ?? '')}/>
+                  : state === 'On Leave' ? <><LeaveCell key={`leave-${e.id}-${rosterDate}`} suffix={`_${e.id}`} name={String(e.name)} leftAt={String(done?.leftAt ?? '')}/><td className="px-2 py-3 align-top"><span className="inline-block pt-2">{dash}</span></td></>
+                  : <><td className="px-2 py-3 align-top"><span className="inline-block pt-2">{dash}</span></td><td className="px-2 py-3 align-top"><span className="inline-block pt-2">{dash}</span></td></>}
+                {can ? <>
+                  <td className="px-2 py-3 align-top"><button type="button" role="switch" aria-checked={night} aria-label={`Night shift for ${String(e.name)}`} onClick={() => setRowNight((r) => ({ ...r, [id]: !night }))} className={`relative mt-1.5 h-6 w-11 shrink-0 rounded-full transition-colors ${night ? 'bg-erp-action' : 'bg-[#d4d4d4]'}`}><span className={`absolute top-0.5 size-5 rounded-full bg-white shadow transition-all ${night ? 'start-[1.375rem]' : 'start-0.5'}`}/></button></td>
+                  <td className="px-2 py-3 align-top">{night ? <input name={`overtime_${e.id}`} aria-label={`Overtime hours of ${String(e.name)}`} className={control} type="number" min="0" max="24" step=".25" placeholder="Hours" value={hours} onChange={(ev) => setRowHours((r) => ({ ...r, [id]: ev.target.value }))}/> : <span className="inline-block pt-2">{dash}</span>}</td>
+                  <td className="px-2 py-3 align-top">{night ? <input name={`overtimerate_${e.id}`} aria-label={`Cost of one overtime hour of ${String(e.name)}`} className={control} type="number" min="0" step=".01" placeholder="DH / hour" value={cost} onChange={(ev) => setRowCost((r) => ({ ...r, [id]: ev.target.value }))}/> : <span className="inline-block pt-2">{dash}</span>}</td>
+                  <td className="px-2 py-3 align-top"><span className="inline-block whitespace-nowrap pt-2">{night && Number(hours) > 0 && Number(cost) > 0 ? <><span className="text-erp-muted">{Number(hours)} h × {Number(cost)} = </span><strong>{cash(round(Number(hours) * Number(cost)))}</strong></> : dash}</span></td>
+                </> : <td colSpan={4} className="px-2 py-3 align-top"><span className="inline-block pt-2">{dash}</span></td>}
+              </tr>
+            })}
+          </tbody>
+        </table>
+        {!roster.length && <p className="m-3 rounded-lg border border-dashed border-erp-line px-3 py-6 text-center text-sm text-erp-muted">No active employee yet. Add employees first.</p>}
+      </div>
     </> : <>
       {field('Employee', <select name="employee" required className={control} value={oneEmployee} onChange={(e) => setOneEmployee(e.target.value)}>{option('', 'Select…')}{store.employees.map((r) => option(r.id, String(r.name)))}</select>)}
-      {grid(<>{dateInput()}{field('Attendance status', <select name="status" className={control} value={oneStatus} onChange={(e) => setOneStatus(e.target.value)}>{attendanceStatuses.map((v) => option(v, v))}</select>)}{oneStatus === 'Late' ? <LateInputs late={Number(old('late') || 0)} arrival={String(old('arrival') || '')}/> : (() => { const who = store.employees.find((r) => r.id === oneEmployee); return who?.hasOvertime ? <div key={who.id} className="contents">{number('overtime',`Overtime hours · ${cash(Number(who.overtimeRate))}/h`,old('overtime') || who.overtimeHours || 0,0,'.25')}</div> : <p className="self-end pb-2 text-sm text-erp-muted">{who ? 'No overtime shift for this employee.' : ''}</p> })()}</>)}
+      {grid(<>{dateInput()}{field('Attendance status', <select name="status" className={control} value={oneStatus} onChange={(e) => setOneStatus(e.target.value)}>{attendanceStatuses.map((v) => option(v, v))}</select>)}{oneStatus === 'Late' ? <LateInputs late={Number(old('late') || 0)} arrival={String(old('arrival') || '')}/> : oneStatus === 'On Leave' ? <LeaveInputs leftAt={String(old('leftAt') || '')}/> : (() => { const who = store.employees.find((r) => r.id === oneEmployee); return who?.hasOvertime ? <div key={who.id} className="contents">{number('overtime',`Overtime hours · ${cash(Number(who.overtimeRate))}/h`,old('overtime') || who.overtimeHours || 0,0,'.25')}</div> : <p className="self-end pb-2 text-sm text-erp-muted">{who ? 'No overtime shift for this employee.' : ''}</p> })()}</>)}
     </>}
   </>
   else if (key === 'payroll') fields = <>{grid(<>{number('overtime','Overtime pay')}{number('bonus','Bonuses')}{number('deduction','Deductions')}</>)}</>
@@ -230,7 +305,7 @@ export default function Editor({ store, edit, close, commit, workspace = 'Twin S
       let autoInvoices = invoice ? store.invoices.map((x) => x.id === invoice.id ? { ...x, links:[...new Set([...x.links,d.id])],total:round(x.total - (note && x.links.includes(note.id) ? amount(note) : 0) + total) } : x) : store.invoices
       let autoDetail = d.id
       if (!note) {
-        const open = store.invoices.find((b) => b.type === 'Sales' && b.party === party && b.links.length > 0 && !b.items && !b.attachment && remaining(store, b) > 0)
+        const open = store.invoices.find((b) => b.type === 'Sales' && b.party === party && b.links.length > 0 && !b.items && !b.attachment)
         if (open) { autoInvoices = store.invoices.map((x) => x.id === open.id ? { ...x, links:[...x.links,d.id],total:round(x.total + amount(d)) } : x); autoDetail = `${d.id} · ${open.id}` }
         else { const fresh: Bill = { id: next(store.invoices,'INV'), party, type: 'Sales', date: d.date, due: offset(14, d.date), links: [d.id], total: amount(d) }; autoInvoices = [fresh, ...store.invoices]; autoDetail = `${d.id} · ${fresh.id}` }
       }
@@ -248,10 +323,15 @@ export default function Editor({ store, edit, close, commit, workspace = 'Twin S
       const data: Bill = {id:bill?.id ?? next(store.invoices,'INV'),party,type:kind as Bill['type'],date:str('date'),due:str('due'),links:kind === 'Sales' ? ids : [],total:invoiceTotal,attachment:fileLink() || bill?.attachment,items:typed.length ? typed : undefined,notes:str('notes') || undefined}
       commit({...store,invoices:bill ? store.invoices.map((x) => x.id === data.id ? data : x) : [data,...store.invoices]},bill ? 'Invoice updated' : 'Invoice created',data.id)
     } else if (key === 'payments') {
-      const value = round(num('total')), delivery = str('delivery')
-      if ((!validBill && !validNote) || value <= 0 || value > dueNow) return fail('Choose what is paid. The amount must be greater than zero and no more than what is still due.')
+      const delivery = str('delivery')
+      const used = parts.map((x) => ({ ...x, value: round(Number(x.amount) || 0) })).filter((x) => x.value > 0)
+      const value = round(used.reduce((n, x) => n + x.value, 0))
+      if (waiting.length && value > payableNow) return fail(payableNow <= 0 ? `The payment can't be registered yet: the products of ${waitingIds} have not been delivered yet.` : `Only ${cash(payableNow)} can be paid now: the products of ${waitingIds} have not been delivered yet.`)
+      if ((!validBill && !validNote) || !used.length || value > dueNow) return fail('Choose what is paid. The total must be greater than zero and no more than what is still due.')
       if (validBill && delivery && !validBill.links.includes(delivery)) return fail('The delivery must be linked to this invoice.')
-      const payment = {id:next(store.payments,'PAY'),invoice:validBill?.id ?? '',date:str('date'),total:value,method:str('method'),reference:str('reference'),notes:str('notes'),delivery:validBill ? (delivery || undefined) : validNote?.id,...(file ? {file:file.name,fileUrl:fileLink()} : {})}
+      // ONE payment, whatever the number of methods: its total, and the part paid with each method (kept in `parts`, shown on the receipt)
+      const split = used.map((x) => ({ method: x.method, amount: x.value, reference: x.reference.trim() }))
+      const payment = {id:next(store.payments,'PAY'),invoice:validBill?.id ?? '',date:str('date'),total:value,method:[...new Set(split.map((x) => x.method))].join(' + '),reference:split.map((x) => x.reference).filter(Boolean).join(' / '),parts:split,notes:str('notes'),delivery:validBill ? (delivery || undefined) : validNote?.id,...(file ? {file:file.name,fileUrl:fileLink()} : {})}
       commit({...store,payments:[payment,...store.payments]},'Payment registered',`${payment.id} · ${validBill?.id ?? validNote?.id}`)
     } else if (key === 'movements') {
       const product = str('product')
@@ -277,18 +357,18 @@ export default function Editor({ store, edit, close, commit, workspace = 'Twin S
         const match = updated.findIndex((x) => x.employee === employee && x.date === str('date'))
         if (direct >= 0 && match >= 0 && direct !== match) return fail('An attendance record already exists for this employee and date.')
         const i = direct >= 0 ? direct : match
-        const data = {id: i >= 0 ? updated[i].id : next(updated,'ATT'),employee,date:str('date'),status:edit.bulk ? str(`status_${employee}`) : str('status'),approval:'Approved',overtime:edit.bulk ? (str(`status_${employee}`) === 'Late' ? 0 : num(`overtime_${employee}`)) : (str('status') === 'Late' ? 0 : num('overtime')),late:edit.bulk ? (str(`status_${employee}`) === 'Late' ? num(`late_${employee}`) : 0) : (str('status') === 'Late' ? num('late') : 0),arrival:edit.bulk ? (str(`status_${employee}`) === 'Late' ? str(`arrival_${employee}`) : '') : (str('status') === 'Late' ? str('arrival') : '')}
+        const data = {id: i >= 0 ? updated[i].id : next(updated,'ATT'),employee,date:str('date'),status:edit.bulk ? str(`status_${employee}`) : str('status'),approval:'Approved',overtime:edit.bulk ? num(`overtime_${employee}`) : (str('status') === 'Late' ? 0 : num('overtime')),late:edit.bulk ? (str(`status_${employee}`) === 'Late' ? num(`late_${employee}`) : 0) : (str('status') === 'Late' ? num('late') : 0),arrival:edit.bulk ? (str(`status_${employee}`) === 'Late' ? str(`arrival_${employee}`) : '') : (str('status') === 'Late' ? str('arrival') : ''),overtimeRate:edit.bulk ? (['Present', 'Late'].includes(str(`status_${employee}`)) && num(`overtime_${employee}`) > 0 ? num(`overtimerate_${employee}`) || 0 : 0) : 0,leftAt:edit.bulk ? (str(`status_${employee}`) === 'On Leave' ? str(`leftat_${employee}`) : '') : (str('status') === 'On Leave' ? str('leftat') : '')}
         if (i >= 0) updated[i] = data; else updated.unshift(data)
       }
       const payroll = store.payroll.filter((p) => p.status !== 'Draft' || !changedDates.some((d) => d >= String(p.week) && d <= offset(6,String(p.week))))
       commit({...store,attendance:updated,payroll},'Attendance recorded',`${employees.length} employee record${employees.length === 1 ? '' : 's'}`)
     } else if (key === 'payroll' && record) {
       if (record.status !== 'Draft') return fail('Only draft payroll lines can be edited.')
-      const data = {...record,overtime:num('overtime'),bonus:num('bonus'),deduction:num('deduction'),net:round(Number(record.base) + num('overtime') + num('bonus') - num('deduction'))}
+      const data = {...record,overtime:num('overtime'),bonus:num('bonus'),deduction:num('deduction'),net:round(Number(record.base) + num('overtime') + num('bonus') - num('deduction') - Number(record.lateCut ?? 0) - Number(record.advance ?? 0))}
       if (data.net < 0) return fail('Deductions cannot exceed gross pay.')
       commit({...store,payroll:store.payroll.map((p) => p.id === record.id ? data : p)},'Payroll line updated',record.id)
     } else {
-      const collection = store[key] as Entry[]
+      const collection = (store as unknown as Record<string, Entry[]>)[key] ?? []
       const data: Entry = { ...record, id: existing?.id ?? next(collection,prefixes[key] ?? 'REC') }
       const numeric = ['cost','price','minimum','reserved','rate','total']
       for (const [name,value] of form) data[name] = numeric.includes(name) ? Number(value) : String(value).trim()
@@ -300,11 +380,9 @@ export default function Editor({ store, edit, close, commit, workspace = 'Twin S
   // an invoice is typed on the left while its sheet is drawn on the right
   const sheet = key === 'invoices' && !scan ? buildSheet(store, workspace, { number: bill?.id ?? next(store.invoices,'INV'), sales: kind === 'Sales', party, date: issue, due, ids, items, notes, status: bill ? billStatus(store, bill) : 'draft', paid: bill ? paid(store, bill) : 0 }) : undefined
   // a payment is typed on the left while its receipt is printed on the right
-  const payValue = round(Number(payAmount) || 0)
-  const balance = validBill || validNote ? Math.max(0, round(dueNow - payValue)) : 0
   const target = validBill ?? validNote
-  const ticket = key === 'payments' ? <div className="mx-auto my-auto w-full max-w-[26rem]"><ReceiptTicket data={{ storeName: workspace, number: next(store.payments,'PAY'), date: pretty(payDate), client: target ? nameOf(store, target.party) : '—', invoice: target?.id ?? '—', kind: validNote ? 'delivery' : undefined, method: payMethod, reference: payRef, amount: cash(payValue), invoiceTotal: validBill ? cash(validBill.total) : validNote ? cash(amount(validNote)) : '—', balance: cash(balance), settled: !!target && payValue > 0 && balance <= 0, stamp: target && payValue > 0 ? undefined : 'DRAFT', notes: payNotes, proofUrl: preview || undefined }}/></div> : undefined
-  return <Modal title={title} close={close} extra={edit.bulk && key === 'attendance' ? <input form="attendance-form" name="date" type="date" required aria-label="Date" className={`${control} !w-auto`} value={rosterDate} onChange={(e) => { setRosterDate(e.target.value); setRowStatus({}) }}/> : undefined} aside={scan ? <ScanPreview file={file} url={preview || bill?.attachment}/> : sheet ? <InvoiceSheet live data={sheet}/> : ticket}><form id="attendance-form" onSubmit={submit} className="grid gap-3.5">
+  const ticket = key === 'payments' ? <div className="mx-auto my-auto w-full max-w-[26rem]"><ReceiptTicket data={{ storeName: workspace, number: next(store.payments,'PAY'), date: pretty(payDate), client: target ? nameOf(store, target.party) : '—', invoice: target?.id ?? '—', kind: validNote ? 'delivery' : undefined, method: parts.filter((x) => Number(x.amount) > 0).map((x) => x.method).join(' + ') || parts[0].method, reference: parts.map((x) => x.reference.trim()).filter(Boolean).join(' / '), parts: parts.filter((x) => Number(x.amount) > 0).map((x) => ({ method: x.method, amount: cash(Number(x.amount)), reference: x.reference.trim() })), amount: cash(payValue), invoiceTotal: validBill ? cash(validBill.total) : validNote ? cash(amount(validNote)) : '—', balance: cash(balance), settled: !!target && payValue > 0 && balance <= 0, stamp: target && payValue > 0 ? undefined : 'DRAFT', notes: payNotes, proofUrl: preview || undefined }}/></div> : undefined
+  return <Modal title={title} close={close} width={edit.bulk ? 'w-[min(96vw,80rem)]' : undefined} aside={scan ? <ScanPreview file={file} url={preview || bill?.attachment}/> : sheet ? <InvoiceSheet live data={sheet}/> : ticket}><form id="attendance-form" onSubmit={submit} className="grid gap-3.5">
     {fields}
     <div className="flex flex-wrap justify-end gap-2"><button type="button" onClick={close} className={button}>Cancel</button><button type="submit" disabled={saving} className={primary}><Icon name="check"/>{key === 'deliveries' ? 'Open delivery' : 'Save record'}</button></div>
   </form></Modal>

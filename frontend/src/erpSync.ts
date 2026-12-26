@@ -5,7 +5,7 @@ import type { Store } from './erpData'
 // Invoices, payments, expenses, attendance, payroll, categories and the activity log are saved on the server (one record each).
 // The page keeps working on its in-memory copy; every change is sent to the server a moment later, and the server copy is read back
 // when the page opens, when the tab gets focus again and every 30 seconds (so the Director and the Assistants see each other's work).
-export const SYNCED = ['invoices', 'payments', 'expenses', 'attendance', 'payroll', 'categories', 'logs'] as const
+export const SYNCED = ['invoices', 'payments', 'expenses', 'attendance', 'payroll', 'advances', 'categories', 'logs'] as const
 type Kind = (typeof SYNCED)[number]
 type Rec = { id: string; [key: string]: unknown }
 const FILE_FIELDS = ['attachment', 'fileUrl']
@@ -13,7 +13,7 @@ const MAX_FILE = 2_200_000 // bytes: one attached picture or PDF
 const TYPES = /^data:(image\/(png|jpeg|webp|gif)|application\/pdf);base64,/
 
 const same = (r: unknown) => JSON.stringify(r)
-const empty = (): Record<Kind, Map<string, string>> => ({ invoices: new Map(), payments: new Map(), expenses: new Map(), attendance: new Map(), payroll: new Map(), categories: new Map(), logs: new Map() })
+const empty = (): Record<Kind, Map<string, string>> => ({ invoices: new Map(), payments: new Map(), expenses: new Map(), attendance: new Map(), payroll: new Map(), advances: new Map(), categories: new Map(), logs: new Map() })
 
 /** Opens a file saved on the server (its marker looks like erp-file:invoices:INV-001:attachment) in a new tab. */
 export async function openSavedFile(marker: string) {

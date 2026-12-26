@@ -14,9 +14,9 @@ export type Line = { product: string; qty: number; price: number }
 export type Delivery = { id: string; party: string; date: string; time?: string; lines: Line[]; discount: number; notes: string; confirmed: boolean; version?: number }
 export type InvoiceItem = { description: string; qty: number; price: number }
 export type Bill = { id: string; type: 'Sales' | 'Purchase'; party: string; date: string; due: string; total: number; links: string[]; attachment?: string; items?: InvoiceItem[]; notes?: string }
-export type Payment = { id: string; invoice: string; date: string; total: number; method: string; reference: string; notes: string; delivery?: string; file?: string; fileUrl?: string }
-export type Store = { clients: Entry[]; suppliers: Entry[]; products: Entry[]; deliveries: Delivery[]; invoices: Bill[]; payments: Payment[]; movements: Entry[]; expenses: Entry[]; employees: Entry[]; attendance: Entry[]; categories: Entry[]; logs: Entry[]; payroll: Entry[]; users: Entry[] }
-export type Key = keyof Store | 'stock'
+export type Payment = { id: string; invoice: string; date: string; total: number; method: string; reference: string; notes: string; parts?: { method: string; amount: number; reference: string }[]; delivery?: string; file?: string; fileUrl?: string }
+export type Store = { clients: Entry[]; suppliers: Entry[]; products: Entry[]; deliveries: Delivery[]; invoices: Bill[]; payments: Payment[]; movements: Entry[]; expenses: Entry[]; employees: Entry[]; attendance: Entry[]; categories: Entry[]; logs: Entry[]; payroll: Entry[]; advances: Entry[]; users: Entry[] }
+export type Key = keyof Store | 'stock' | 'workshops'
 /** What is shown when a field has no data: the word "None" for text (a number that is empty is shown as 0). */
 export const none = (v: unknown): any => v === 0 ? 0 : v == null || v === '' || v === false || v === '—' ? 'None' : v
 export const day = (value = new Date()) => value.toLocaleDateString('sv-SE')
@@ -37,6 +37,26 @@ export const linked = (s: Store, id: string) => s.invoices.find((b) => b.links.i
 /** What is still to pay on a delivery note that has no invoice. */
 export const noteLeft = (s: Store, d: Delivery) => round(amount(d) - s.payments.filter((p) => !p.invoice && p.delivery === d.id).reduce((a, p) => a + p.total, 0))
 export const noteStatus = (s: Store, d: Delivery) => noteLeft(s, d) <= 0 ? 'Paid' : noteLeft(s, d) < amount(d) ? 'Partially Paid' : 'Unpaid'
+/** What one delivery note inside an invoice has received: the payments of the invoice go to its notes, the oldest first, so every note has its own status. */
+export function noteShare(s: Store, d: Delivery) {
+  const bill = linked(s, d.id)
+  if (!bill) return undefined
+  let left = paid(s, bill)
+  const notes = bill.links.map((id) => s.deliveries.find((x) => x.id === id)).filter((x): x is Delivery => !!x)
+    .sort((a, b) => a.date.localeCompare(b.date) || String(a.time ?? '').localeCompare(String(b.time ?? '')) || a.id.localeCompare(b.id))
+  for (const n of notes) {
+    const total = amount(n), got = round(Math.min(total, Math.max(0, left)))
+    left = round(left - got)
+    if (n.id === d.id) return { bill, total, paid: got, left: round(total - got) }
+  }
+  return undefined
+}
+/** The payment status of a delivery note: its own share of its invoice, or its own payments when it is in no invoice. */
+export function noteState(s: Store, d: Delivery) {
+  const sh = noteShare(s, d)
+  if (!sh) return noteStatus(s, d)
+  return sh.left <= 0 ? 'Paid' : sh.bill.due < day() ? 'Overdue' : sh.paid > 0 ? 'Partially Paid' : 'Unpaid'
+}
 /** The delivery notes of a client (or of everyone) that are in no invoice and still have something to pay. */
 export const openNotes = (s: Store, party = '') => s.deliveries.filter((d) => (!party || d.party === party) && !linked(s, d.id) && noteLeft(s, d) > 0)
 export const looseBalance = (s: Store, party = '') => round(openNotes(s, party).reduce((n, d) => n + noteLeft(s, d), 0))
@@ -50,5 +70,5 @@ export const roles = ['Director / Admin', 'Assistant']
 
 /** Starting data of the workspace: completely empty (no demo records). Real data comes from the database. */
 export function seed(): Store {
-  return { clients: [], suppliers: [], products: [], categories: [], deliveries: [], invoices: [], payments: [], movements: [], expenses: [], employees: [], attendance: [], logs: [], payroll: [], users: [] }
+  return { clients: [], suppliers: [], products: [], categories: [], deliveries: [], invoices: [], payments: [], movements: [], expenses: [], employees: [], attendance: [], logs: [], payroll: [], advances: [], users: [] }
 }

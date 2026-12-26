@@ -99,13 +99,13 @@ function UserForm({ user, isSelf, close, done }: { user: ApiUser | null; isSelf:
   const setError = (message: string) => { if (message) toast(message, true) } // errors show as a toast, never inside the form
   const [busy, setBusy] = useState(false)
   const [role, setRole] = useState<ApiUser['role']>(user?.role ?? 'assistant')
-  const [pages, setPages] = useState<string[]>(user?.pages ?? GRANTABLE) // no personal list yet = the Assistant default (every page except the admin ones)
+  const [pages, setPages] = useState<string[]>(user?.pages ?? (user ? GRANTABLE : ['Dashboard'])) // an existing user with no personal list = the Assistant default (every page except the admin ones); a new one starts with the Dashboard
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const f = new FormData(e.currentTarget)
     const typed = String(f.get('password') ?? '').trim()
-    const data = { name: String(f.get('name')).trim(), email: String(f.get('email')).trim(), role: isSelf && user ? user.role : role, ...(user ? { status: String(f.get('status')), ...(role === 'assistant' ? { pages } : {}) } : typed ? { password: typed } : {}) }
+    const data = { name: String(f.get('name')).trim(), email: String(f.get('email')).trim(), role: isSelf && user ? user.role : role, ...(user ? { status: String(f.get('status')), ...(role === 'assistant' ? { pages } : {}) } : { ...(typed ? { password: typed } : {}), ...(role === 'assistant' ? { pages } : {}) }) }
     setBusy(true); setError('')
     try {
       if (user) {
@@ -135,7 +135,7 @@ function UserForm({ user, isSelf, close, done }: { user: ApiUser | null; isSelf:
         <Field label="Role"><select name="role" value={role} onChange={(e) => setRole(e.target.value as ApiUser['role'])} disabled={isSelf} className={control}><option value="assistant">Assistant</option><option value="director">Director / Admin</option></select></Field>
         {user && <Field label="Status"><select name="status" defaultValue={user.status} disabled={isSelf} className={control}><option value="active">Active</option><option value="inactive">Inactive (cannot sign in)</option></select></Field>}
       </div>
-      {user && role === 'assistant' && <PagePicker value={pages} onChange={setPages} />}
+      {role === 'assistant' && <PagePicker value={pages} onChange={setPages} />}
       {isSelf && <p className="text-sm text-erp-muted">This is your own account: you cannot change your role or disable it.</p>}
       {!user && <Field label="Password (optional)"><input name="password" type="text" autoComplete="off" minLength={10} placeholder="Leave empty to generate one" className={control} /></Field>}
       {!user && <p className="text-sm text-erp-muted">You give them this email and password to sign in. If you leave it empty, a password is generated and shown once after saving.</p>}

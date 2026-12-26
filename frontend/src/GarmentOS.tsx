@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { amount, cash, day, linked, nameOf, next, none, noteLeft, offset, paid, payerOf, pretty, remaining, roles, round, seed, status, stock, weekStart, type Entry, type Key, type Store } from './erpData'
+import { amount, cash, day, linked, nameOf, next, none, noteLeft, noteShare, offset, paid, payerOf, pretty, remaining, roles, round, seed, status, stock, weekStart, type Entry, type Key, type Store } from './erpData'
 import type { ServerPaging, TableFilter } from './erpUI'
-import { Dashboard, FinancialChart, RangePicker, useRange } from './erpDashboard'
+import { Dashboard, RangePicker, useRange } from './erpDashboard'
+import FinancialReports, { buildReport, reportChoices, type ReportKind } from './FinancialReports'
 import Editor, { type EditState } from './erpEditor'
 import DeliveryWizard from './DeliveryWizard'
 import { materialColumns, modules, navigation, pageForPath, pagePaths, rowsFor } from './erpModules'
 import { useLocation, useNavigate } from 'react-router-dom'
 import Logo from './Logo'
-import HalftoneBg from './HalftoneBg'
 import UserMenu from './UserMenu'
 import { useAuth } from './auth/AuthContext'
 import { LanguageSwitch } from './i18n/LangContext'
@@ -18,13 +18,21 @@ import KpiTiles, { type Kpi } from './KpiTiles'
 import ProductTiles from './ProductTiles'
 import DeliveryCards from './DeliveryCards'
 import InvoiceCards from './InvoiceCards'
+import InvoicePage from './InvoicePage'
+import PartyPage from './PartyPage'
+import DeliveryPage from './DeliveryPage'
 import StockCards, { MaterialCards, StockOverview } from './StockCards'
+import { WorkshopCards, WorkshopModal, WorkshopOverview, WorkshopPayModal, WorkshopPaymentsModal } from './Workshops'
+import WorkshopPage from './WorkshopPage'
+import { deleteJob, listJobs, markDone, workshopSummary, type Summary as WorkSummary } from './workshopsApi'
+import RefillStock from './RefillStock'
 import PeopleCards, { type PeopleKind } from './PeopleCards'
 import PeopleModal from './PeopleModal'
+import AdvanceModal from './AdvanceModal'
 import PaymentReceipt from './PaymentReceipt'
 import InvoiceSheet, { sheetOfBill } from './InvoicePreview'
 import { personPicture } from './avatar'
-import { deleteDelivery, deliverDelivery, listDeliveries, listMovements, mergeDeliveries, recentDeliveries, type DeliveryRow } from './deliveriesApi'
+import { createMovement, deleteDelivery, deliverDelivery, fetchDelivery, listDeliveries, listMovements, mergeDeliveries, recentDeliveries, type DeliveryRow } from './deliveriesApi'
 import { deletePerson, employeeFacets, fetchPerson, productFacets, lookupPeople, mergeRows, supplierPurchases, usePaged, usePeopleList, type PersonKind, type PersonRow, type SupplierPurchase } from './peopleApi'
 import { ExportMenu, InvoiceMenu, PageHeader, QuickMenu, dark } from './erpToolbar'
 import Toast, { toast } from './erpToast'
@@ -43,7 +51,7 @@ const keyFor = (page: string) => everyPage.find(([name]) => page === name)?.[2] 
 const HIDDEN_FIELDS = new Set(['avatarImage', 'avatarSeed', 'version', 'createdAt', 'file', 'quoteData'])
 const flatText = (v: unknown): string => v == null ? '' : typeof v === 'string' ? (v.startsWith('data:') ? 'File' : v.slice(0, 300)) : Array.isArray(v) ? v.map(flatText).join(' ; ') : typeof v === 'object' ? Object.entries(v as Record<string, unknown>).filter(([k]) => !HIDDEN_FIELDS.has(k)).map(([k, x]) => `${k} ${flatText(x)}`).join(', ') : String(v)
 const describe = (rec: object): Record<string, string> => Object.fromEntries(Object.entries(rec).filter(([k]) => !HIDDEN_FIELDS.has(k)).slice(0, 40).map(([k, v]) => [k, flatText(v)]))
-const RECORD_KINDS = ['clients', 'suppliers', 'products', 'deliveries', 'invoices', 'payments', 'movements', 'expenses', 'employees', 'attendance', 'categories', 'payroll'] as const
+const RECORD_KINDS = ['clients', 'suppliers', 'products', 'deliveries', 'invoices', 'payments', 'movements', 'expenses', 'employees', 'attendance', 'categories', 'payroll', 'advances'] as const
 function whatChanged(before: Store, after: Store): string {
   const changed: object[] = [], removed: string[] = []
   for (const k of RECORD_KINDS) {
@@ -56,7 +64,6 @@ function whatChanged(before: Store, after: Store): string {
   if (removed.length) out.Removed = removed.slice(0, 12).join(', ')
   return JSON.stringify(out)
 }
-const reportKeys: Key[] = ['clients','deliveries','payments','suppliers','invoices','stock','movements','expenses','employees','attendance','payroll']
 const finance = ['Invoices','Payments','Expenses','Financial Reports']
 const workforce = ['Employees','Attendance','Weekly Payroll']
 const adminOnly = ['Users & Permissions', 'Settings']
@@ -86,6 +93,14 @@ export default function GarmentOS() {
   useEffect(() => { setView('cards') }, [page])
   const [closedGroups, setClosedGroups] = useState<string[]>([]) // sidebar sections the user folded
   const [edit, setEdit] = useState<EditState | null>(null)
+  const [workPreset, setWorkPreset] = useState<{ partner: string; workshopNo: string; address: string } | null>(null) // Workshops: "Assign New Work" opens the form for that workshop
+  const [workRow, setWorkRow] = useState<Entry | null>(null) // the job being edited from a workshop's own page
+  const [payHistory, setPayHistory] = useState<Entry | null>(null) // the job whose payments are listed
+  const [payFor, setPayFor] = useState<Entry | null>(null) // the job a payment is being registered for
+  useEffect(() => { setPayFor(null); setPayHistory(null) }, [location.pathname]) // a workshop window never stays open on another page
+  const [workTick, setWorkTick] = useState(0) // changes when work was added, changed or deleted: the open workshop page loads again
+  const [workSummary, setWorkSummary] = useState<WorkSummary | null>(null)
+  const [advanceFor, setAdvanceFor] = useState<{ employee: string; date?: string } | null>(null) // advance payment: the employee (and the day of the record) it opens for
   const [detail, setDetail] = useState<Detail | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
   const [search, setSearch] = useState('')
@@ -93,16 +108,17 @@ export default function GarmentOS() {
   const [noticeError, setNoticeError] = useState(false) // a red message (e.g. not enough stock)
   const [noticeStamp, setNoticeStamp] = useState(0)
   const [notification, setNotification] = useState(false)
-  const [reportKey, setReportKey] = useState<Key>('invoices')
+  const [reportKey, setReportKey] = useState<ReportKind>('global')
   const [type, setType] = useState('')
   // Stock Overview holds two things: our products and the materials bought from suppliers; one toggle switches the view
   const [stockView, setStockView] = useState<'products' | 'materials'>('products')
   const [purchase, setPurchase] = useState(false)
+  const [refillOf, setRefillOf] = useState('') // Stock Overview: the product whose stock is being refilled
   const [purchasesOf, setPurchasesOf] = useState<{ id: string; name: string } | null>(null)
   // Expenses page: the material purchases bought from suppliers are listed beside the other expenses
   const [buys, setBuys] = useState<PurchaseLine[]>([])
   const reloadBuys = () => { listAllPurchases().then(setBuys).catch(() => undefined) }
-  useEffect(() => { if (keyFor(page) === 'expenses' && allowed('Expenses')) reloadBuys() }, [page])
+  useEffect(() => { if ((keyFor(page) === 'expenses' && allowed('Expenses')) || (page === 'Financial Reports' && (allowed('Expenses') || allowed('Stock Overview')))) reloadBuys() }, [page])
   // the big Materials numbers of Stock Overview come from the server (all materials, not only the page on screen)
   const [matSummary, setMatSummary] = useState<MaterialsSummary | null>(null)
   const reloadSummary = () => { materialsSummary().then(setMatSummary).catch(() => undefined) }
@@ -152,6 +168,23 @@ export default function GarmentOS() {
     keyFor(page) === 'deliveries' && allowed('Deliveries'),
     (rows) => setStore((s) => ({ ...s, deliveries: mergeDeliveries(s.deliveries, rows) })),
     `${pageRange.range}|${pageRange.from}|${pageRange.to}|${facetsBy.deliveries?.client ?? ''}|${facetsBy.deliveries?.product ?? ''}`)
+  /** Workshops: a workshop is a page of its own (/workshops/WS-001); the work register is paged by the server (tables workshops and workshop_jobs). */
+  const invoiceSlug = page === 'Invoices' ? decodeURIComponent(location.pathname.split('/')[2] ?? '') : ''
+  const partySlug = page === 'Clients' || page === 'Suppliers' ? decodeURIComponent(location.pathname.split('/')[2] ?? '') : '' // a client or a supplier opens as a page of its own (/clients/CLI-001)
+  const deliverySlug = page === 'Deliveries' ? decodeURIComponent(location.pathname.split('/')[2] ?? '') : ''
+  const [deliveryLoading, setDeliveryLoading] = useState(false)
+  // a delivery page opened straight from its address: the delivery is fetched by its number when the store does not have it yet
+  useEffect(() => {
+    if (!deliverySlug || !allowed('Deliveries') || store.deliveries.some((d) => d.id === deliverySlug)) return
+    let live = true
+    setDeliveryLoading(true)
+    fetchDelivery(deliverySlug).then((row) => { if (live && row) setStore((s) => ({ ...s, deliveries: mergeDeliveries(s.deliveries, [row]) })) }).catch(() => undefined).finally(() => { if (live) setDeliveryLoading(false) })
+    return () => { live = false }
+  }, [deliverySlug]) // eslint-disable-line react-hooks/exhaustive-deps
+  const workshopSlug = page === 'Workshops' ? decodeURIComponent(location.pathname.split('/')[2] ?? '') : ''
+  const workshopsList = usePaged<Entry>((p) => listJobs({ ...p, type, from: when.from ?? '', to: when.to ?? '' }), page === 'Workshops' && !workshopSlug && allowed('Workshops'), () => undefined, `${type}|${pageRange.range}|${pageRange.from}|${pageRange.to}`)
+  const reloadSummaryWork = () => { workshopSummary().then(setWorkSummary).catch(() => undefined) }
+  useEffect(() => { if (page === 'Workshops' && !workshopSlug && allowed('Workshops')) reloadSummaryWork() }, [page, workshopSlug]) // eslint-disable-line react-hooks/exhaustive-deps
   // the recent deliveries (with their lines) feed the dashboard, client profiles and invoice linking
   useEffect(() => {
     if (['Deliveries', 'Invoices', 'Payments', 'Clients', 'Dashboard', 'Financial Reports'].some(allowed)) recentDeliveries().then((rows) => setStore((s) => ({ ...s, deliveries: mergeDeliveries(s.deliveries, rows) }))).catch(() => { /* the page shows its own error */ })
@@ -228,6 +261,12 @@ export default function GarmentOS() {
     if (/^(Delivery|Stock|Product)/.test(event)) window.setTimeout(reloadAlerts, 600)
     announce(`${event} · ${detail}`)
   }
+  /** Adds pieces to the stock of a product (a stock movement saved on the server) and returns the new stock. */
+  async function refillStock(id: string, qty: number) {
+    const r = await createMovement({ product: id, type: 'Adjustment in', qty, date: day(), reference: 'Refill from Stock Overview' })
+    commit({ ...store, movements: [r.movement, ...store.movements], products: store.products.map((p) => p.id === r.stock.id ? { ...p, stock: r.stock.stock } : p) }, 'Stock movement confirmed', String(r.movement.id))
+    return r.stock.stock
+  }
   function personSaved(kind: PersonKind, row: PersonRow, created: boolean) {
     const noun = { clients: 'Client', suppliers: 'Supplier', employees: 'Employee', products: 'Product' }[kind]
     const event = `${noun} ${created ? 'created' : 'updated'}`
@@ -235,13 +274,29 @@ export default function GarmentOS() {
     setEdit(null); remote[kind].reload(); announce(`${event} · ${row.name}`)
   }
   async function viewDetail(k: Key, id: string) {
+    if (k === 'workshops') { const code = workshopsList.items.find((w) => w.id === id)?.workshopId; if (code) navigate(`/workshops/${encodeURIComponent(String(code))}`); return } // a workshop opens as a page of its own
     if (!allowed(modules[k].title)) return
+    if (k === 'invoices') { navigate(`/invoices/${encodeURIComponent(id)}`); return } // an invoice opens as a page of its own
+    if (k === 'clients' || k === 'suppliers') { navigate(`/${k}/${encodeURIComponent(id)}`); return } // a client / supplier opens as a page of its own (the page loads the complete record)
+    if (k === 'deliveries') { navigate(`/deliveries/${encodeURIComponent(id)}`); return } // a delivery opens as a page of its own
     // the short list has no details: load the full record before opening it
     if (k in remote && (store[k as PersonKind].find((c) => c.id === id) as PersonRow | undefined)?.version == null) {
       const full = await fetchPerson(k as PersonKind, id).catch(() => undefined)
       if (full) setStore((s) => ({ ...s, [k]: mergeRows(s[k as PersonKind], [full]) }))
     }
     setSearchOpen(false); setDetail((d) => d && d.id !== '__report' && (d.key !== k || d.id !== id) ? { key: k, id, from: d } : { key: k, id })
+  }
+  /** Stock Overview card -> the same product form as the Products page (quantity, colour, new colours...). */
+  async function editProduct(id: string) {
+    const full = await fetchPerson('products', id).catch(() => undefined) // the complete row (version, picture) is what the form saves over
+    if (full) setStore((s) => ({ ...s, products: mergeRows(s.products, [full]) }))
+    setEdit({ key: 'products', id })
+  }
+  /** From a product card: the small + next to its colours opens the product form to add one more colour to it. */
+  async function addColour(id: string) {
+    const full = await fetchPerson('products', id).catch(() => undefined) // the complete row (with its picture) is what the new colours copy
+    if (full) setStore((s) => ({ ...s, products: mergeRows(s.products, [full]) }))
+    setEdit({ key: 'products', colourOf: id })
   }
   function editFromDetail(value: EditState) { setDetail(null); setEdit(value) }
   function confirmDelivery(id: string) {
@@ -258,14 +313,13 @@ export default function GarmentOS() {
         const r = await deliverDelivery(id)
         const levels = new Map(r.stock.map((x) => [x.id, x.stock]))
         commit({ ...store, products: store.products.map((p) => levels.has(p.id) ? { ...p, stock: levels.get(p.id)! } : p), deliveries: store.deliveries.map((n) => n.id === id ? r.row : n) }, 'Delivery confirmed', id)
-        deliveriesList.reload()
-        setDetail({ key: 'deliveries', id })
+        deliveriesList.reload() // the status changes in place and the toast says so: no side panel opens
       } catch (e) { announce(e instanceof Error ? e.message : 'The delivery could not be confirmed.', true) }
     } })
   }
   // Delete = soft delete: the record stays in the database marked deleted and leaves every list. Records that other records depend on are kept (with a message saying why).
-  const deletable = ['clients', 'suppliers', 'employees', 'products', 'deliveries', 'invoices', 'payments', 'expenses', 'attendance', 'categories']
-  const noun: Partial<Record<Key, string>> = { clients: 'Client', suppliers: 'Supplier', employees: 'Employee', products: 'Product', deliveries: 'Delivery', invoices: 'Invoice', payments: 'Payment', expenses: 'Expense', attendance: 'Attendance record', categories: 'Category' }
+  const deletable = ['clients', 'suppliers', 'employees', 'products', 'deliveries', 'invoices', 'payments', 'expenses', 'attendance', 'categories', 'workshops']
+  const noun: Partial<Record<Key, string>> = { clients: 'Client', suppliers: 'Supplier', employees: 'Employee', products: 'Product', deliveries: 'Delivery', invoices: 'Invoice', payments: 'Payment', expenses: 'Expense', attendance: 'Attendance record', categories: 'Category', workshops: 'Work' }
   function whyKept(k: Key, id: string): string {
     if (k === 'invoices' && store.payments.some((p) => p.invoice === id)) return 'This invoice has payments. Delete its payments first.'
     if (k === 'deliveries') {
@@ -292,6 +346,11 @@ export default function GarmentOS() {
       try {
         if (k === 'clients' || k === 'suppliers' || k === 'employees' || k === 'products') await deletePerson(k, id)
         else if (k === 'deliveries') await deleteDelivery(id)
+        else if (k === 'workshops') {
+          await deleteJob(id)
+          setStore((s) => ({ ...s, logs: [{ id: next(s.logs, 'LOG'), name: 'Work deleted', detail: id, by: `${meName} (${me.id})`, date: day(), time: new Date().toTimeString().slice(0, 5), data: JSON.stringify({ ID: id }) }, ...s.logs] }))
+          workChanged(); announce(`Work deleted · ${id}`); return
+        }
         commit({ ...store, [k]: (store[k as keyof Store] as { id: string }[]).filter((r) => r.id !== id) } as Store, `${word} deleted`, id)
         if (k === 'clients' || k === 'suppliers' || k === 'employees' || k === 'products') remote[k].reload()
       } catch (e) { announce(e instanceof Error ? e.message : 'It could not be deleted.', true) }
@@ -321,12 +380,42 @@ export default function GarmentOS() {
       const days = records.filter((a) => ['Present','Late'].includes(String(a.status))).length
       const base = round(days * Number(employee.rate))
       const hourly = Number(employee.hasOvertime) && Number(employee.overtimeRate) > 0 ? Number(employee.overtimeRate) : Number(employee.rate) / 8 * 1.5 // the cost per overtime hour set on the employee
-      const overtime = round(records.reduce((n, a) => n + Number(a.overtime), 0) * hourly)
+      // each overtime day is paid at the cost of one hour typed on that day (when none was typed: the rate set on the employee, or 1.5 x the hourly wage)
+      const overtime = round(records.reduce((n, a) => n + Number(a.overtime) * (Number(a.overtimeRate) > 0 ? Number(a.overtimeRate) : hourly), 0))
+      // the hours missed by arriving late (the lunch pause is already left out of them) are taken off at the hourly rate of an 8-hour day
+      const late = round(records.reduce((n, a) => n + (String(a.status) === 'Late' ? Number(a.late) || 0 : 0), 0))
+      const lateCut = round(late * Number(employee.rate) / 8)
+      // the advances he took during the week are taken off his net salary
+      const advance = round(store.advances.filter((a) => a.employee === employee.id && String(a.date) >= week && String(a.date) <= offset(6, week)).reduce((n, a) => n + Number(a.amount || 0), 0))
       const prior = payroll.find((p) => p.employee === employee.id)
       const bonus = Number(prior?.bonus ?? 0), deduction = Number(prior?.deduction ?? 0)
-      rows.push({ id: next(rows,'PRL'), week, employee: employee.id, name: employee.name, days, base, overtime, bonus, deduction, net: round(base + overtime + bonus - deduction), status: 'Draft' })
+      rows.push({ id: next(rows,'PRL'), week, employee: employee.id, name: employee.name, days, base, overtime, bonus, deduction, late, lateCut, advance, net: round(base + overtime + bonus - deduction - lateCut - advance), status: 'Draft' })
     }
     commit({ ...store, payroll: rows },'Payroll calculated',pretty(week))
+  }
+  /** Workshops: work was saved by the server: show it everywhere (list, numbers on top, the open workshop page) and keep a line in the activity log. */
+  function workChanged() { workshopsList.reload(); reloadSummaryWork(); setWorkTick((n) => n + 1) }
+  function workSaved(row: Entry, created: boolean) {
+    const event = created ? 'Work added' : 'Work updated'
+    setStore((s) => ({ ...s, logs: [{ id: next(s.logs, 'LOG'), name: event, detail: `${row.work} · ${row.partner}`, by: `${meName} (${me.id})`, date: day(), time: new Date().toTimeString().slice(0, 5), data: JSON.stringify(describe(row)) }, ...s.logs] }))
+    setEdit(null); setWorkRow(null); setWorkPreset(null); workChanged(); announce(`${event} · ${row.work} · ${row.partner}`)
+  }
+  /** Workshops: log what happened to a job (finished, paid) and show it everywhere. */
+  function workEvent(event: string, row: Entry) {
+    setStore((s) => ({ ...s, logs: [{ id: next(s.logs, 'LOG'), name: event, detail: `${row.id} · ${row.work} · ${row.partner}`, by: `${meName} (${me.id})`, date: day(), time: new Date().toTimeString().slice(0, 5), data: JSON.stringify(describe(row)) }, ...s.logs] }))
+    workChanged(); announce(`${event} · ${row.id}`)
+  }
+  async function finishWork(row: Entry) {
+    try { workEvent('Work finished', await markDone(String(row.id))) } catch (e) { announce(e instanceof Error ? e.message : 'Could not save.', true) }
+  }
+  /** Advance payment (tasbee9): saved as a record; a draft payroll of that week is updated at once, the next Calculate counts it too. */
+  function saveAdvance(input: { employee: string; date: string; amount: number; note: string }): string {
+    if (store.payroll.some((p) => ['Approved', 'Locked'].includes(String(p.status)) && input.date >= String(p.week) && input.date <= offset(6, String(p.week)))) return 'This payroll week is already approved or locked.'
+    const record = { id: next(store.advances, 'ADV'), employee: input.employee, name: nameOf(store, input.employee), date: input.date, amount: round(input.amount), note: input.note }
+    const payroll = store.payroll.map((p) => p.employee === input.employee && p.status === 'Draft' && input.date >= String(p.week) && input.date <= offset(6, String(p.week)) ? { ...p, advance: round(Number(p.advance ?? 0) + record.amount), net: round(Number(p.net) - record.amount) } : p)
+    commit({ ...store, advances: [record, ...store.advances], payroll }, 'Advance payment', `${record.name} · ${cash(record.amount)}`)
+    setAdvanceFor(null)
+    return ''
   }
   function payrollTransition(target: 'Approved' | 'Locked') {
     if (target === 'Approved' && payroll.some((p) => Number(p.net) < 0)) { announce('Review deductions before approving payroll.', true); return }
@@ -337,14 +426,15 @@ export default function GarmentOS() {
   const dateKey = key && !['attendance', 'payroll', 'users', 'logs'].includes(key) ? modules[key].columns.find((c) => c.type === 'date')?.key : undefined
   const people = key === 'clients' || key === 'suppliers' || key === 'employees' || key === 'products' ? key as PeopleKind : undefined
   const remoteKind = key === 'products' ? 'products' as const : people
-  const list = key === 'deliveries' ? deliveriesList : remoteKind ? remote[remoteKind] : undefined
+  const list = key === 'deliveries' ? deliveriesList : key === 'workshops' ? workshopsList : remoteKind ? remote[remoteKind] : undefined
   // an expense row is either an operating expense (rent, electricity...) or a material purchase from a supplier
   const buyRows: Entry[] = buys.map((b) => ({ id: b.id, type: 'Material', category: 'Materials', description: `${b.material} · ${b.qty} ${b.unit} × ${cash(b.unitPrice)}${b.supplier ? ` · ${b.supplier}` : ''}`, total: b.total, paidAmt: Math.min(b.paid, b.total), date: b.date, method: '', status: b.status, file: '', materialId: b.materialId, material: b.material }))
   const expenseRows: Entry[] = [...store.expenses.map((e): Entry => ({ ...e, type: 'Expense', paidAmt: e.status === 'Paid' ? Number(e.total) : 0 })), ...buyRows].sort((a, b) => String(b.date ?? '').localeCompare(String(a.date ?? '')))
-  const mainRows = key ? (key === 'expenses' ? expenseRows : list ? rowsFor({ ...store, [key]: list.items }, key) : rowsFor(store,key)).filter((r) => key === 'attendance' ? type === 'Calendar' || r.date === attDate : key === 'payroll' ? r.week === week : (!type || r.type === type) && (!dateKey || pageRange.includes(r[dateKey]))) : []
-  const eligibleReports = reportKeys.filter((k) => allowed(modules[k].title))
-  const activeReport = eligibleReports.includes(reportKey) ? reportKey : eligibleReports[0]
-  const reportRows = activeReport ? rowsFor(store,activeReport).filter((r) => r.date ? reportRange.includes(r.date) : r.week ? reportRange.includes(r.week) : true) : []
+  const mainRows = key ? (key === 'expenses' ? expenseRows : key === 'workshops' ? workshopsList.items : list ? rowsFor({ ...store, [key]: list.items }, key) : rowsFor(store,key)).filter((r) => key === 'attendance' ? type === 'Calendar' || r.date === attDate : key === 'payroll' ? r.week === week : (!type || r.type === type) && (!dateKey || pageRange.includes(r[dateKey]))) : []
+  // the four reports: everything together, only the expenses, only the income, only the employees
+  const reportsAllowed = reportChoices.filter(([k]) => k === 'global' ? ['Invoices', 'Expenses', 'Weekly Payroll'].every(allowed) : k === 'expenses' ? allowed('Expenses') : k === 'income' ? allowed('Invoices') : allowed('Weekly Payroll'))
+  const activeReport = reportsAllowed.some(([k]) => k === reportKey) ? reportKey : reportsAllowed[0]?.[0]
+  const report = page === 'Financial Reports' && activeReport ? buildReport(activeReport, store, buys, reportRange.from, reportRange.to) : undefined
   const searchPages = everyPage.filter(([n]) => allowed(n) && n.toLowerCase().includes(search.toLowerCase().trim()))
   const hits = search.trim() ? (['clients','suppliers','products','deliveries','invoices','employees'] as Key[]).filter((k) => allowed(modules[k].title)).flatMap((k) => rowsFor(store,k).filter((r) => `${r.id} ${r.name ?? r.client ?? r.party ?? ''}`.toLowerCase().includes(search.trim().toLowerCase())).map((r) => ({ k, r }))).slice(0, 9) : []
   const onMaterials = key === 'stock' && stockView === 'materials'
@@ -357,7 +447,7 @@ export default function GarmentOS() {
     clients: peopleTiles('clients', store.clients, ['Clients with deliveries', new Set(store.deliveries.map((d) => d.party)).size, 'Last 120 days', 'truck', 'blue']),
     suppliers: peopleTiles('suppliers', store.suppliers, ['Still to pay', cash(sum(buys, (b) => b.total - Math.min(b.paid, b.total))), `Of ${cash(sum(buys, (b) => b.total))} purchased`, 'warning', 'amber']),
     employees: peopleTiles('employees', store.employees, ['Daily payroll', cash(sum(store.employees.filter((e) => e.status === 'Active'), (e) => Number(e.rate))), 'Active day rates', 'wallet', 'blue']),
-    deliveries: [['Total deliveries', deliveriesList.total, 'Matching your filters', 'truck', 'neutral'], ['On the way', countBy(store.deliveries, (d) => !d.confirmed), 'Last 120 days', 'clock', 'amber'], ['Delivered', countBy(store.deliveries, (d) => !!d.confirmed), 'Last 120 days', 'check', 'green'], ['Delivery value', cash(sum(store.deliveries, (d) => amount(d))), 'Last 120 days', 'wallet', 'blue']],
+    deliveries: [['Total deliveries', deliveriesList.total, 'Matching your filters', 'box', 'neutral'], ['On the way', countBy(store.deliveries, (d) => !d.confirmed), 'Last 120 days', 'clock', 'amber'], ['Delivered', countBy(store.deliveries, (d) => !!d.confirmed), 'Last 120 days', 'check', 'green'], ['Delivery value', cash(sum(store.deliveries, (d) => amount(d))), 'Last 120 days', 'wallet', 'blue']],
     invoices: [['Invoices', mainRows.length, 'In this period', 'invoice', 'neutral'], ['Invoice value', cash(sum(mainRows, (r) => Number(r.total))), 'Total billed', 'money', 'blue'], ['Payments received', cash(sum(mainRows, (r) => Number(r.paid))), 'Allocated to invoices', 'check', 'green'], ['Outstanding balance', cash(sum(mainRows, (r) => Number(r.balance))), 'Still to collect', 'warning', 'red']],
     payments: [['Payments recorded', mainRows.length, 'In this period', 'wallet', 'neutral'], ['Total received', cash(sum(mainRows.filter((p) => p.type === 'Sales'), (r) => Number(r.total))), 'From clients', 'check', 'green'], ['Paid to suppliers', cash(sum(mainRows.filter((p) => p.type === 'Purchase'), (r) => Number(r.total))), 'To suppliers', 'minus', 'red'], ['Net cash', cash(sum(mainRows.filter((p) => p.type === 'Sales'), (r) => Number(r.total)) - sum(mainRows.filter((p) => p.type === 'Purchase'), (r) => Number(r.total))), 'Received minus paid', 'money', 'blue']],
     expenses: [['Month to date', cash(sum(expenseRows.filter((e) => String(e.date).slice(0,7) === day().slice(0,7)), (e) => Number(e.total))), 'This month', 'calendar', 'neutral'], ['Operating expenses', cash(sum(mainRows.filter((e) => e.type === 'Expense'), (e) => Number(e.total))), 'Rent, electricity...', 'wallet', 'blue'], ['Material purchases', cash(sum(mainRows.filter((e) => e.type === 'Material'), (e) => Number(e.total))), 'From suppliers', 'box', 'green'], ['Still to pay', cash(sum(mainRows, (e) => Number(e.total) - Number(e.paidAmt))), 'Unpaid amounts', 'warning', 'red']],
@@ -370,11 +460,11 @@ export default function GarmentOS() {
   const tiles = key === 'stock' ? undefined
     : key === 'products' ? undefined : key ? tilesByPage[key] : undefined
   const moduleHeading = key ? modules[key] : undefined
-  const viewToggle = people || key === 'deliveries' || key === 'invoices' || key === 'stock' ? <div role="group" aria-label="View" className="inline-flex shrink-0 rounded-lg bg-[#f1f1f1] p-0.5">{([['list','list','List'],['cards','cards','Cards']] as const).map(([v,icon,label]) => <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)} className={`inline-flex min-h-8 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium ${view === v ? 'bg-white text-erp-text shadow-sm ring-1 ring-black/5' : 'text-erp-muted hover:text-erp-text'}`}><Icon name={icon} className="size-4"/>{label}</button>)}</div> : undefined
+  const viewToggle = people || key === 'deliveries' || key === 'invoices' || key === 'stock' || key === 'workshops' ? <div role="group" aria-label="View" className="inline-flex shrink-0 rounded-lg bg-[#f1f1f1] p-0.5">{([['list','list','List'],['cards','cards','Cards']] as const).map(([v,icon,label]) => <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)} className={`inline-flex min-h-8 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium ${view === v ? 'bg-white text-erp-text shadow-sm ring-1 ring-black/5' : 'text-erp-muted hover:text-erp-text'}`}><Icon name={icon} className="size-4"/>{label}</button>)}</div> : undefined
   // the document-type switch (All / Client / Supplier, Daily / Calendar) sits in the table's search row, styled like Cards / List
-  const typeOptions: [string, string][] | undefined = key === 'payments' ? [['','All'],['Sales','Client Payments'],['Purchase','Supplier Payments']] : key === 'expenses' ? [['','All'],['Expense','Expenses'],['Material','Material purchases']] : key === 'attendance' ? [['','Daily attendance'],['Calendar','Calendar']] : undefined
+  const typeOptions: [string, string][] | undefined = key === 'payments' ? [['','All'],['Sales','Client Payments'],['Purchase','Supplier Payments']] : key === 'expenses' ? [['','All'],['Expense','Expenses'],['Material','Material purchases']] : key === 'workshops' ? [['','All'],['Sending','Sending Work'],['Receiving','Receiving Work']] : undefined
   const typeToggle = typeOptions ? <div role="group" aria-label="Document type" className="inline-flex shrink-0 rounded-lg border border-erp-line bg-white p-0.5">{typeOptions.map(([v,label]) => <button key={label} type="button" aria-pressed={type === v} onClick={() => setType(v)} className={`inline-flex min-h-8 items-center rounded-md px-2.5 text-sm font-medium ${type === v ? 'bg-[#2B2B2B] text-white' : 'text-erp-muted hover:bg-erp-bg'}`}>{label}</button>)}</div> : undefined
-  const server: ServerPaging | undefined = list ? { query: list.q, filter: list.status, total: list.total, page: list.page, size: list.size, choices: key === 'deliveries' ? ['On the way', 'Delivered'] : key === 'products' ? ['In stock', 'Out of stock', 'Active', 'Inactive'] : ['Active', 'Inactive'], allLabel: key === 'deliveries' ? 'All delivery status' : key === 'products' ? 'All stock status' : undefined, loading: list.loading, skeleton: list.skeleton, onPage: list.onPage, onSize: list.onSize, onQuery: list.onQuery, onFilter: list.onFilter } : undefined
+  const server: ServerPaging | undefined = list ? { query: list.q, filter: list.status, total: list.total, page: list.page, size: list.size, choices: key === 'deliveries' ? ['On the way', 'Delivered'] : key === 'workshops' ? ['In progress', 'Done'] : key === 'products' ? ['In stock', 'Out of stock', 'Active', 'Inactive'] : ['Active', 'Inactive'], allLabel: key === 'deliveries' ? 'All delivery status' : key === 'products' ? 'All stock status' : undefined, loading: list.loading, skeleton: list.skeleton, onPage: list.onPage, onSize: list.onSize, onQuery: list.onQuery, onFilter: list.onFilter } : undefined
   // the extra ways to narrow each list (the status is always there): what each page stores decides which ones it has
   const fv = (k: string, label: string, options: [string, string][] = [], kind?: 'number'): TableFilter => ({ key: k, label, options, kind, value: facets[k] ?? '', onChange: (v) => setFacet(k, v) })
   const has = (what: string): [string, string][] => [['yes', `Has ${what}`], ['no', `No ${what}`]]
@@ -404,9 +494,8 @@ export default function GarmentOS() {
     <div id="erp-workspace" className={`bg-shell lg:grid lg:min-h-dvh lg:gap-3 lg:p-3 lg:transition-[grid-template-columns] lg:duration-200 ${narrow ? 'lg:grid-cols-[72px_minmax(0,1fr)]' : 'lg:grid-cols-[244px_minmax(0,1fr)]'}`}>
       <aside className={`sticky top-0 z-30 flex flex-col bg-shell max-lg:border-b max-lg:border-erp-line lg:top-3 lg:h-[calc(100dvh-1.5rem)]`} aria-label="Twin Shop workspace">
         <div className="shrink-0 p-2 lg:p-0">
-          <div className={`relative flex items-center gap-2 overflow-hidden rounded-xl bg-[#1b1f14] p-1.5 text-white ${narrow ? 'lg:flex-col' : ''}`}>
-            <div className="absolute inset-0 opacity-50"><HalftoneBg/></div>
-            <button type="button" aria-label="Twin Shop home" className="relative flex min-h-10 min-w-0 items-center gap-2.5 rounded-lg text-start" onClick={() => go('Dashboard')}><span className="grid h-9 w-[3.25rem] shrink-0 place-items-center rounded-lg bg-erp-primary"><img src={`${import.meta.env.BASE_URL}twinshop-logo.png`} alt="" className="h-6 w-auto"/></span><span className={narrow ? 'lg:hidden' : 'min-w-0'}><strong className="block text-[15px] leading-[18px] tracking-[-0.03em]">Twin Shop</strong><span className="block truncate text-xs leading-4 text-white/70">Every Process. One Place.</span></span></button>
+          <div className={`relative flex items-center gap-2 overflow-hidden rounded-xl border border-erp-line bg-white p-1.5 text-erp-text ${narrow ? 'lg:flex-col' : ''}`}>
+            <button type="button" aria-label="Twin Shop home" className="relative flex min-h-10 min-w-0 items-center gap-2.5 rounded-lg text-start" onClick={() => go('Dashboard')}><span className="grid h-9 w-[3.25rem] shrink-0 place-items-center rounded-lg bg-erp-primary"><img src={`${import.meta.env.BASE_URL}twinshop-logo.png`} alt="" className="h-6 w-auto"/></span><span className={narrow ? 'lg:hidden' : 'min-w-0'}><strong className="block text-base leading-5 tracking-[-0.03em]">Twin Shop</strong></span></button>
             <button type="button" className="relative ms-auto grid size-9 shrink-0 place-items-center rounded-full bg-erp-action text-erp-on-action shadow-sm transition-colors hover:bg-erp-action-hover lg:hidden" aria-label={mobile ? 'Close navigation' : 'Open navigation'} aria-expanded={mobile} onClick={() => setMobile(!mobile)}><Icon name={mobile ? 'close' : 'panel'}/></button>
             <button type="button" aria-label={narrow ? 'Expand sidebar' : 'Collapse sidebar'} aria-expanded={!narrow} className={`relative hidden size-8 shrink-0 place-items-center rounded-full bg-erp-action text-erp-on-action shadow-sm transition-colors hover:bg-erp-action-hover lg:grid ${narrow ? '' : 'ms-auto'}`} onClick={() => setCollapsed(!collapsed)}><Icon name="panel" className="size-4"/></button>
           </div>
@@ -459,6 +548,10 @@ export default function GarmentOS() {
             ...(allowed('Deliveries') ? [{ label: modules.deliveries.add ?? 'Open Delivery', icon: 'doc', run: () => setEdit({ key: 'deliveries' }) }] : []),
             ...(allowed('Payments') ? [{ label: 'Register Payment', icon: 'wallet', run: () => setEdit({ key: 'payments' }) }] : []),
           ]}/>} create={(k) => allowed(modules[k].title) ? setEdit({key:k}) : announce('This action is not available for the current role.', true)} open={viewDetail}/>
+          : key === 'invoices' && invoiceSlug && allowed(page) ? <InvoicePage id={invoiceSlug} store={store} workspace={workspace} back={() => navigate('/invoices')} edit={() => setEdit({ key: 'invoices', id: invoiceSlug })} open={(k, rid) => viewDetail(k, rid)} pay={() => setEdit({ key: 'payments', invoice: invoiceSlug })} canPay={allowed('Payments')} canEdit canDeliveries={allowed('Deliveries')} canPayments={allowed('Payments')} deliver={allowed('Deliveries') ? (rid) => confirmDelivery(rid) : undefined} remove={() => removeRecord('invoices', invoiceSlug)}/>
+          : key === 'deliveries' && deliverySlug && allowed(page) ? <DeliveryPage id={deliverySlug} store={store} loading={deliveryLoading} workspace={workspace} back={() => navigate('/deliveries')} edit={() => setEdit({ key: 'deliveries', id: deliverySlug })} deliver={() => confirmDelivery(deliverySlug)} pay={() => setEdit({ key: 'payments', invoice: linked(store, deliverySlug)?.id ?? deliverySlug })} open={(k, rid) => viewDetail(k, rid)} remove={() => removeRecord('deliveries', deliverySlug)} canPay={allowed('Payments')} canEdit canInvoices={allowed('Invoices')} canPayments={allowed('Payments')}/>
+          : (key === 'clients' || key === 'suppliers') && partySlug && allowed(page) ? <PartyPage key={`${key}-${partySlug}`} kind={key} id={partySlug} store={store} can={allowed} back={() => navigate(`/${key}`)} edit={setEdit} open={viewDetail} remove={() => removeRecord(key, partySlug)} loaded={(row) => setStore((s) => ({ ...s, [key]: mergeRows(s[key], [row]) }))} paidPurchase={(code) => { fetchPerson('suppliers', code).then((full) => { if (full) setStore((s) => ({ ...s, suppliers: mergeRows(s.suppliers, [full]) })) }).catch(() => undefined) }}/>
+          : key === 'workshops' && workshopSlug && allowed(page) ? <WorkshopPage code={workshopSlug} tick={workTick} back={() => navigate('/workshops')} assign={(info) => { setWorkPreset(info); setWorkRow(null); setEdit({ key: 'workshops' }) }} editWork={(row) => { setWorkRow(row); setEdit({ key: 'workshops', id: String(row.id) }) }} removeWork={(row) => removeRecord('workshops', String(row.id))} markDone={finishWork} pay={setPayFor} history={setPayHistory} changed={() => { workshopsList.reload(); reloadSummaryWork() }} canEdit={allowed('Workshops')}/>
           : moduleHeading && key && allowed(page) ? <div className="grid gap-4">
             <PageHeader title={moduleHeading.title} description={moduleHeading.description} actions={<>
               {key === 'stock' && stockToggle}
@@ -472,16 +565,16 @@ export default function GarmentOS() {
             {list?.error && <p role="alert" className="rounded-lg bg-[#fcebed] p-3 text-sm font-medium text-[#903546]">{list.error}</p>}
             {key === 'products' && <ProductTiles products={store.products}/>}
             {tiles && <KpiTiles name={moduleHeading.title} tiles={tiles}/>}
+            {key === 'workshops' && <WorkshopOverview summary={workSummary}/>}
             {key === 'stock' && <StockOverview view={stockView}
               products={{ title: 'Products', value: cash(sum(mainRows, (r) => Number(r.valuation))), caption: 'Stock valuation', facts: [['Products tracked', mainRows.length], ['In stock', countBy(mainRows, (r) => r.status !== 'Out of stock')], ['Out of stock', countBy(mainRows, (r) => r.status === 'Out of stock')]] }}
               materials={matSummary ? { title: 'Materials', value: cash(matSummary.value), caption: 'Stock value', facts: [['Materials', matSummary.count], ['Empty', matSummary.empty], ['Purchases', matSummary.purchases]] } : { title: 'Materials', value: '…', caption: 'Stock value', facts: [['Materials', '–'], ['Empty', '–'], ['Purchases', '–']] }}/>}
-            {key === 'attendance' && <><div className="flex flex-wrap items-center gap-2"><input type="date" aria-label="Attendance date" className={`${control} !w-auto`} value={attDate} onChange={(e) => e.target.value && setAttDate(e.target.value)}/></div>{type === 'Calendar' && <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-7">{Array.from({length:7},(_,i) => offset(i-3,attDate)).map((d) => <button type="button" className={`${card} min-h-16 px-3 text-start text-sm hover:border-erp-primary`} key={d} onClick={() => {setAttDate(d);setType('')}}><strong>{pretty(d)}</strong><span className="block text-erp-muted">{store.attendance.filter((a) => a.date === d).length} records</span></button>)}</div>}</>}
-            {onMaterials && view === 'cards' ? <MaterialCards name="Materials" rows={materialsList.items} server={materialsServer} filters={tableFilters} period={period} open={(r) => setPurchasesOf({ id: r.id, name: String(r.name) })} toolbar={viewToggle}/> : onMaterials ? <Table key="materials" filters={tableFilters} period={period} name="Materials" rows={materialsList.items} columns={materialColumns} server={materialsServer} toolbar={viewToggle} menu={(r) => [{ label: 'View purchases', icon: 'eye', run: () => setPurchasesOf({ id: r.id, name: String(r.name) }) }]} action={(r) => setPurchasesOf({ id: r.id, name: String(r.name) })}/> : key === 'users' ? <UsersAdmin currentCode={me.id} logs={store.logs}/> : key === 'stock' && view === 'cards' ? <StockCards name={moduleHeading.title} rows={mainRows} period={period} open={(id) => viewDetail(key,id)} toolbar={viewToggle}/> : key === 'invoices' && view === 'cards' ? <InvoiceCards name={moduleHeading.title} rows={mainRows} filters={tableFilters} period={period} sheetOf={(id) => { const b = store.invoices.find((x) => x.id === id); return b ? sheetOfBill(store, workspace, b) : undefined }} open={(id) => viewDetail(key,id)} toolbar={viewToggle}/> : key === 'deliveries' && view === 'cards' && server ? <DeliveryCards name={moduleHeading.title} rows={mainRows} filters={tableFilters} period={period} open={(id) => viewDetail(key,id)} deliver={(id) => confirmDelivery(id)} server={server} toolbar={viewToggle}/> : people && view === 'cards' ? <PeopleCards key={key} filters={tableFilters} period={period} kind={people} name={moduleHeading.title} rows={mainRows} open={(id) => viewDetail(key,id)} server={server} toolbar={viewToggle}/> : <Table key={`${key}-${type}`} filters={tableFilters} period={period} name={moduleHeading.title} rows={mainRows} columns={moduleHeading.columns} avatar={remoteKind} menu={deletable.includes(key) ? (r) => r.type === 'Material' ? [{ label: 'View purchase and payments', icon: 'eye', run: () => setPurchasesOf({ id: String(r.materialId), name: String(r.material) }) }] : [{ label: 'See details', icon: 'eye', run: () => viewDetail(key, r.id) }, ...(key === 'deliveries' && store.deliveries.find((d) => d.id === r.id)?.confirmed === false ? [{ label: 'Mark as delivered', icon: 'check', run: () => confirmDelivery(r.id) }] : []), ...(key !== 'payments' && !(key === 'deliveries' && store.deliveries.find((d) => d.id === r.id)?.confirmed) ? [{ label: 'Modify', icon: 'edit', run: () => setEdit({ key, id: r.id }) }] : [])] : undefined} server={server} toolbar={viewToggle ?? typeToggle} action={(r) => r.type === 'Material' ? setPurchasesOf({ id: String(r.materialId), name: String(r.material) }) : viewDetail(key,r.id)}/>}
-            {key === 'users' && <section className={`${card} p-4`}><h2 className="font-semibold">Module access for assistants</h2><p className="my-2 text-sm text-erp-muted">Preview default for Assistants without a personal list. Each person's real pages are chosen when you invite them, or by clicking their row above. The Director / Admin always has full access.</p><select aria-label="Configure permissions for role" value={permissionRole} onChange={(e) => setPermissionRole(e.target.value)} className={`${control} !w-auto`}>{roles.slice(1).map((r) => <option key={r}>{r}</option>)}</select><div className="mt-2 grid sm:grid-cols-2 xl:grid-cols-3">{everyPage.filter(([n]) => !['Users & Permissions','Settings'].includes(n)).map(([n]) => <label key={n} className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={access[permissionRole].includes(n)} onChange={() => setAccess((old) => ({...old,[permissionRole]: old[permissionRole].includes(n) ? old[permissionRole].filter((p) => p !== n) : [...old[permissionRole], n]}))}/>{n}</label>)}</div></section>}
+            {key === 'attendance' && <div role="group" aria-label="Days" className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-7">{(() => { const end = attDate < offset(-6, day()) ? offset(6, attDate) : attDate > day() ? attDate : day(); return Array.from({length:7},(_,i) => offset(i-6,end)) })().map((d) => <button type="button" aria-pressed={d === attDate} className={`${card} min-h-16 px-3 text-start text-sm ${d === attDate ? '!border-2 !border-[#2B2B2B]' : 'hover:border-erp-primary'}`} key={d} onClick={() => setAttDate(d)}><strong>{pretty(d)}</strong><span className="block text-erp-muted">{store.attendance.filter((a) => a.date === d).length} records</span></button>)}</div>}
+            {key === 'workshops' && view === 'cards' ? <WorkshopCards name={moduleHeading.title} rows={mainRows} server={server!} direction={type} setDirection={setType} open={(job) => viewDetail('workshops', String(job.id))} toolbar={viewToggle}/> : onMaterials && view === 'cards' ? <MaterialCards name="Materials" rows={materialsList.items} server={materialsServer} filters={tableFilters} period={period} open={(r) => setPurchasesOf({ id: r.id, name: String(r.name) })} toolbar={viewToggle}/> : onMaterials ? <Table key="materials" filters={tableFilters} period={period} name="Materials" rows={materialsList.items} columns={materialColumns} server={materialsServer} toolbar={viewToggle} menu={(r) => [{ label: 'View purchases', icon: 'eye', run: () => setPurchasesOf({ id: r.id, name: String(r.name) }) }]} action={(r) => setPurchasesOf({ id: r.id, name: String(r.name) })}/> : key === 'users' ? <UsersAdmin currentCode={me.id} logs={store.logs}/> : key === 'stock' && view === 'cards' ? <StockCards name={moduleHeading.title} rows={mainRows} period={period} open={(id) => allowed('Products') ? void editProduct(id) : setRefillOf(id)} edit={allowed('Products')} toolbar={viewToggle}/> : key === 'invoices' && view === 'cards' ? <InvoiceCards name={moduleHeading.title} rows={mainRows} filters={tableFilters} period={period} sheetOf={(id) => { const b = store.invoices.find((x) => x.id === id); return b ? sheetOfBill(store, workspace, b) : undefined }} open={(id) => viewDetail(key,id)} pay={allowed('Payments') ? (id) => setEdit({ key: 'payments', invoice: id }) : undefined} toolbar={viewToggle}/> : key === 'deliveries' && view === 'cards' && server ? <DeliveryCards name={moduleHeading.title} rows={mainRows} filters={tableFilters} period={period} open={(id) => viewDetail(key,id)} deliver={(id) => confirmDelivery(id)} server={server} toolbar={viewToggle}/> : people && view === 'cards' ? <PeopleCards key={key} filters={tableFilters} period={period} kind={people} name={moduleHeading.title} rows={mainRows} open={(id) => viewDetail(key,id)} addColour={people === 'products' && allowed('Products') ? (id) => void addColour(id) : undefined} server={server} toolbar={viewToggle}/> : <Table key={`${key}-${type}`} filters={tableFilters} period={period} name={moduleHeading.title} rows={mainRows} columns={moduleHeading.columns} avatar={remoteKind} menu={deletable.includes(key) ? (r) => r.type === 'Material' ? [{ label: 'View purchase and payments', icon: 'eye', run: () => setPurchasesOf({ id: String(r.materialId), name: String(r.material) }) }] : [{ label: 'See details', icon: 'eye', run: () => viewDetail(key, r.id) }, ...(key === 'deliveries' && store.deliveries.find((d) => d.id === r.id)?.confirmed === false ? [{ label: 'Mark as delivered', icon: 'check', run: () => confirmDelivery(r.id) }] : []), ...(key !== 'payments' && !(key === 'deliveries' && store.deliveries.find((d) => d.id === r.id)?.confirmed) ? [{ label: 'Modify', icon: 'edit', run: () => setEdit({ key, id: r.id }) }] : []), ...(key === 'attendance' && allowed('Attendance') ? [{ label: 'Advance payment', icon: 'wallet', run: () => setAdvanceFor({ employee: String(r.employee ?? ''), date: String(r.date ?? '') }) }] : [])] : undefined} server={server} toolbar={key === 'workshops' ? <>{typeToggle}{viewToggle}</> : viewToggle ?? typeToggle} action={(r) => r.type === 'Material' ? setPurchasesOf({ id: String(r.materialId), name: String(r.material) }) : viewDetail(key,r.id)}/>}
           </div> : page === 'Financial Reports' && allowed(page) ? <div className="grid gap-4">
-            <PageHeader title="Financial Reports" description="Analyze commercial, inventory, expense, and workforce records." actions={<><RangePicker state={reportRange}/>{activeReport && <ExportMenu name={`${modules[activeReport].title} report`} rows={reportRows} columns={modules[activeReport].columns}/>}</>}/>
-            <div className="flex flex-wrap gap-2"><select aria-label="Report type" value={activeReport || ''} className={`${control} !w-auto`} onChange={(e) => setReportKey(e.target.value as Key)}>{eligibleReports.map((k) => <option key={k} value={k}>{modules[k].title} Report</option>)}</select>{activeReport && <button type="button" className={button} onClick={() => setDetail({key:activeReport,id:'__report'})}><Icon name="print"/>PDF Preview</button>}</div>
-            {activeReport ? <><Summary entries={[['Records in report',reportRows.length],['Selected range',`${pretty(reportRange.from)} – ${pretty(reportRange.to)}`]]}/>{finance.every((p) => allowed(p)) && <section className={`${card} pt-4`}><h2 className="px-5 pb-2 font-semibold">Revenue vs Expenses</h2><FinancialChart store={store} from={reportRange.from} to={reportRange.to}/></section>}<Table key={activeReport} name={`${modules[activeReport].title} report`} rows={reportRows} columns={modules[activeReport].columns} action={(r) => viewDetail(activeReport,r.id)}/></> : <p className={`${card} p-4 text-sm`}>No report modules are available for this role.</p>}
+            <PageHeader title="Financial Reports" description="Income, expenses, and what we pay our employees." actions={<><RangePicker state={reportRange}/>{report && <ExportMenu name={report.title} rows={report.rows} columns={report.columns}/>}</>}/>
+            <div className="flex flex-wrap gap-2"><select aria-label="Report type" value={activeReport || ''} className={`${control} !w-auto`} onChange={(e) => setReportKey(e.target.value as ReportKind)}>{reportsAllowed.map(([k, label]) => <option key={k} value={k}>{label}</option>)}</select>{report && <button type="button" className={button} onClick={() => setDetail({key:'invoices',id:'__report'})}><Icon name="print"/>PDF Preview</button>}</div>
+            {report ? <FinancialReports report={report}/> : <p className={`${card} p-4 text-sm`}>No report modules are available for this role.</p>}
           </div> : page === 'Settings' && allowed(page) ? <div className="grid gap-4"><PageHeader title="Settings" description="Manage workspace preferences for this preview."/><form className={`${card} grid max-w-xl gap-3 p-4`} onSubmit={(e) => {e.preventDefault();const value=String(new FormData(e.currentTarget).get('workspace') ?? '').trim();if(value){setWorkspace(value);commit(store,'Workspace updated',value)}}}><label className="grid gap-1 text-sm font-medium">Workspace name<input name="workspace" defaultValue={workspace} required className={control}/></label><p className="text-sm text-erp-muted">Currency: DH · Standard workweek: five days. Sample records and edits reset on reload.</p><button className={`${primary} w-fit`} type="submit">Save preferences</button></form></div>
           : <><PageHeader title="No module access" description="Ask the Director / Admin to grant you access to a module."/></>}
           <footer className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-erp-line pt-3 text-sm text-erp-muted"><span>{today} · {meName}</span><div id="footer-pager" className="ms-auto pe-[5.5rem] transition-[padding] duration-300 empty:hidden sm:[html[data-assistant=open]_&]:pe-[25rem]"/></footer>
@@ -490,9 +583,14 @@ export default function GarmentOS() {
     </div>
     {searchOpen && <Modal title="Search workspace" close={() => setSearchOpen(false)}><input autoFocus aria-label="Search pages and records" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Find a page, client, invoice, or product…" className={control}/><div className="mt-2 max-h-72 overflow-y-auto">{hits.map(({k,r}) => <button type="button" key={`${k}-${r.id}`} className="flex min-h-11 w-full items-center gap-2 rounded-lg px-2 text-start text-sm hover:bg-erp-bg" onClick={() => viewDetail(k,r.id)}><Icon name="doc"/>{r.id} · {r.name ?? r.client ?? r.party ?? modules[k].title}</button>)}{searchPages.slice(0,9).map(([name,icon]) => <button type="button" key={name} className="flex min-h-11 w-full items-center gap-2 rounded-lg px-2 text-start text-sm hover:bg-erp-bg" onClick={() => go(name)}><Icon name={icon}/>{name}</button>)}{!searchPages.length && !hits.length && <p className="px-2 py-4 text-sm text-erp-muted">No results found.</p>}</div></Modal>}
     {changingPassword && <ChangePassword close={() => setChangingPassword(false)}/>}
-    {edit && (edit.key === 'clients' || edit.key === 'suppliers' || edit.key === 'employees' || edit.key === 'products' ? <PeopleModal key={`${edit.key}-${edit.id ?? 'new'}`} kind={edit.key} adjust={edit.adjust} products={store.products} row={edit.id ? store[edit.key].find((c) => c.id === edit.id) as PersonRow | undefined : undefined} close={() => setEdit(null)} saved={(r, created) => personSaved(edit.key as PersonKind, r, created)}/> : edit.key === 'deliveries' && !edit.id ? <DeliveryWizard key={`wizard-${edit.party ?? ''}-${edit.product ?? ''}`} store={store} edit={edit} close={() => setEdit(null)} commit={commit}/> : <Editor key={`${edit.key}-${edit.id ?? 'new'}-${edit.party ?? ''}-${(edit.links ?? []).join()}`} notify={(t) => announce(t, true)} store={store} edit={edit} workspace={workspace} close={() => setEdit(null)} commit={commit}/>)}
-    {detail && (detail.id === '__report' && activeReport ? <Modal print title={`${modules[activeReport].title} Report`} close={() => setDetail(null)}><p className="mb-3 text-sm">{pretty(reportRange.from)} – {pretty(reportRange.to)} · {workspace}</p><Table compact name="Print report" rows={reportRows} columns={modules[activeReport].columns}/><button className={`${primary} mt-3 print:hidden`} type="button" onClick={() => window.print()}><Icon name="print"/>Print / Save PDF</button></Modal> : <RecordDetail key={`${detail.key}-${detail.id}`} goPage={go} paidPurchase={(code) => { fetchPerson('suppliers', code).then((full) => { if (full) setStore((s) => ({ ...s, suppliers: mergeRows(s.suppliers, [full]) })) }).catch(() => undefined) }} detail={detail} store={store} workspace={workspace} can={allowed} close={() => setDetail(null)} back={detail.from ? () => setDetail(detail.from!) : undefined} edit={editFromDetail} open={viewDetail} confirmDelivery={confirmDelivery}/>)}
+    {payHistory && <WorkshopPaymentsModal row={payHistory} close={() => setPayHistory(null)}/>}
+    {payFor && <WorkshopPayModal key={String(payFor.id)} row={payFor} close={() => setPayFor(null)} saved={(row) => { setPayFor(null); workEvent('Payment registered', row) }}/>}
+    {edit && edit.key === 'workshops' && <WorkshopModal key={edit.id ?? 'new'} row={edit.id ? workRow ?? workshopsList.items.find((w) => w.id === edit.id) : undefined} preset={edit.id ? undefined : workPreset ?? undefined} close={() => { setEdit(null); setWorkRow(null); setWorkPreset(null) }} saved={workSaved}/>}
+    {edit && edit.key !== 'workshops' && (edit.key === 'clients' || edit.key === 'suppliers' || edit.key === 'employees' || edit.key === 'products' ? <PeopleModal key={`${edit.key}-${edit.id ?? 'new'}`} kind={edit.key} adjust={edit.adjust} products={store.products} colourOf={edit.colourOf ? store.products.find((c) => c.id === edit.colourOf) as PersonRow | undefined : undefined} row={edit.id ? store[edit.key].find((c) => c.id === edit.id) as PersonRow | undefined : undefined} close={() => setEdit(null)} saved={(r, created) => personSaved(edit.key as PersonKind, r, created)}/> : edit.key === 'deliveries' && !edit.id ? <DeliveryWizard key={`wizard-${edit.party ?? ''}-${edit.product ?? ''}`} store={store} edit={edit} close={() => setEdit(null)} commit={commit}/> : <Editor key={`${edit.key}-${edit.id ?? 'new'}-${edit.party ?? ''}-${(edit.links ?? []).join()}`} notify={(t) => announce(t, true)} store={store} edit={edit} workspace={workspace} close={() => setEdit(null)} commit={commit}/>)}
+    {advanceFor !== null && <AdvanceModal employees={store.employees} advances={store.advances} payroll={store.payroll} employee={advanceFor.employee} date={advanceFor.date} close={() => setAdvanceFor(null)} save={saveAdvance}/>}
+    {detail && (detail.id === '__report' && report ? <Modal print title={report.title} close={() => setDetail(null)}><p className="mb-3 text-sm">{reportRange.range === 'All Time' ? 'All time' : `${pretty(reportRange.from)} – ${pretty(reportRange.to)}`} · {workspace}</p>{report.kpis.length > 0 && <p className="mb-3 flex flex-wrap gap-x-6 gap-y-1 text-sm">{report.kpis.map(([label, value]) => <span key={label}><span className="text-erp-muted">{label}: </span><strong>{value}</strong></span>)}</p>}<Table compact name="Print report" rows={report.rows} columns={report.columns}/><button className={`${primary} mt-3 print:hidden`} type="button" onClick={() => window.print()}><Icon name="print"/>Print / Save PDF</button></Modal> : <RecordDetail key={`${detail.key}-${detail.id}`} goPage={go} paidPurchase={(code) => { fetchPerson('suppliers', code).then((full) => { if (full) setStore((s) => ({ ...s, suppliers: mergeRows(s.suppliers, [full]) })) }).catch(() => undefined) }} detail={detail} store={store} workspace={workspace} can={allowed} close={() => setDetail(null)} back={detail.from ? () => setDetail(detail.from!) : undefined} edit={editFromDetail} open={viewDetail} confirmDelivery={confirmDelivery} advance={allowed('Attendance') ? (employee, date) => { setDetail(null); setAdvanceFor({ employee, date }) } : undefined}/>)}
     {confirm && <Modal title={confirm.title} close={() => setConfirm(undefined)}><p className="text-sm text-erp-muted">{confirm.body}</p><div className="mt-4 flex justify-end gap-2"><button type="button" className={button} onClick={() => setConfirm(undefined)}>Cancel</button><button type="button" className={primary} onClick={() => { const run = confirm.run;setConfirm(undefined);run() }}>Confirm</button></div></Modal>}
+    {refillOf && <RefillStock rows={mainRows} id={refillOf} close={() => setRefillOf('')} refill={refillStock}/>}
     {purchase && <PurchaseModal suppliers={store.suppliers} close={() => setPurchase(false)} saved={(code, material) => { setPurchase(false); materialsList.reload(); reloadBuys(); reloadSummary(); announce(`Purchase recorded · ${code} · ${material}`) }}/>}
     {purchasesOf && <PurchasesModal code={purchasesOf.id} name={purchasesOf.name} close={() => setPurchasesOf(null)} changed={() => { materialsList.reload(); reloadBuys(); reloadSummary() }}/>}
     <Toast text={notice} error={noticeError} stamp={noticeStamp} close={() => setNotice('')}/>
@@ -506,7 +604,8 @@ function Summary({ entries, narrow = false }: { entries: [string, ReactNode][]; 
   return <div className={`grid gap-2.5 sm:grid-cols-2 ${narrow ? '' : 'xl:grid-cols-4'}`}>{entries.map(([label,value]) => <section key={label} className={`${card} p-3.5`}><h3 className="text-sm text-erp-muted">{label}</h3><p className="mt-1 text-lg font-semibold tracking-tight">{value}</p></section>)}</div>
 }
 
-function RecordDetail({ detail, store, workspace, close, back, edit, open, confirmDelivery, remove, can, goPage, paidPurchase }: {
+function RecordDetail({ detail, store, workspace, close, back, edit, open, confirmDelivery, remove, can, goPage, paidPurchase, advance }: {
+  advance?: (employee: string, date?: string) => void
   paidPurchase?: (supplier: string) => void; back?: () => void; goPage: (name: string) => void; detail: Detail; store: Store; workspace: string; close: () => void; edit: (e: EditState) => void; open: (key: Key, id: string) => void; confirmDelivery: (id: string) => void; remove?: (key: Key, id: string) => void; can: (page: string) => boolean
 }) {
   const { key, id } = detail
@@ -521,7 +620,7 @@ function RecordDetail({ detail, store, workspace, close, back, edit, open, confi
   const boughtTotal = bought ? round(bought.reduce((n, b) => n + b.total, 0)) : storeBought, boughtPaid = bought ? round(bought.reduce((n, b) => n + Math.min(b.paid, b.total), 0)) : storePaid
   const [showInfo, setShowInfo] = useState(false) // the details card beside the panel stays closed until "Details" is clicked
   const entry = rowsFor(store,key).find((r) => r.id === id)
-  const original = (store[key === 'stock' ? 'products' : key] as Entry[]).find((r) => r.id === id)
+  const original = ((store as unknown as Record<string, Entry[]>)[key === 'stock' ? 'products' : key] ?? []).find((r) => r.id === id)
   if (!entry) return <Modal title="Record not found" close={close}><p className="text-sm text-erp-muted">This record is no longer available.</p></Modal>
   const delivery = key === 'deliveries' ? store.deliveries.find((d) => d.id === id) : undefined
   const bill = key === 'invoices' ? store.invoices.find((b) => b.id === id) : undefined
@@ -532,8 +631,9 @@ function RecordDetail({ detail, store, workspace, close, back, edit, open, confi
   const profileDocs = party ? store.deliveries.filter((d) => d.party === id) : []
   const deliveryBill = delivery ? linked(store, id) : undefined
   const deliveryPayments = delivery ? rowsFor(store,'payments').filter((r) => store.payments.some((p) => p.id === r.id && (p.delivery === id || (deliveryBill && p.invoice === deliveryBill.id)))) : []
-  const deliveryPaid = delivery ? (deliveryBill ? paid(store, deliveryBill) : round(amount(delivery) - noteLeft(store, delivery))) : 0
-  const deliveryLeft = delivery ? (deliveryBill ? remaining(store, deliveryBill) : noteLeft(store, delivery)) : 0
+  const deliveryShare = delivery ? noteShare(store, delivery) : undefined // the part of its invoice this delivery note has received
+  const deliveryPaid = delivery ? (deliveryShare ? deliveryShare.paid : round(amount(delivery) - noteLeft(store, delivery))) : 0
+  const deliveryLeft = delivery ? (deliveryShare ? deliveryShare.left : noteLeft(store, delivery)) : 0
   const accountPaid = round(profileBill.reduce((n,b) => n+paid(store,b),0) + profileDocs.filter((d) => !linked(store, d.id)).reduce((n,d) => n + (amount(d) - noteLeft(store, d)),0))
   const title = String(entry.name ?? entry.description ?? id)
   const docTitle = delivery ? 'Delivery' : bill ? `${bill.type} Invoice` : 'Employee Payslip'
@@ -564,7 +664,7 @@ function RecordDetail({ detail, store, workspace, close, back, edit, open, confi
     const inv = store.invoices.find((b) => b.id === payment.invoice)
     const note = inv ? undefined : store.deliveries.find((d) => d.id === payment.delivery)
     const left = inv ? remaining(store, inv) : note ? Math.max(0, noteLeft(store, note)) : 0
-    return <PaymentReceipt close={close} data={{ storeName: workspace, number: payment.id, date: pretty(payment.date), client: nameOf(store, inv?.party ?? note?.party), invoice: inv ? payment.invoice : payment.delivery ?? '—', kind: note ? 'delivery' : undefined, method: payment.method, reference: payment.reference, amount: cash(payment.total), invoiceTotal: inv ? cash(inv.total) : note ? cash(amount(note)) : '—', balance: cash(left), settled: left <= 0, proofUrl: payment.fileUrl, notes: payment.notes }}/>
+    return <PaymentReceipt close={close} back={back} data={{ storeName: workspace, number: payment.id, date: pretty(payment.date), client: nameOf(store, inv?.party ?? note?.party), invoice: inv ? payment.invoice : payment.delivery ?? '—', kind: note ? 'delivery' : undefined, method: payment.method, reference: payment.reference, parts: payment.parts?.map((x) => ({ method: x.method, amount: cash(x.amount), reference: x.reference })), amount: cash(payment.total), invoiceTotal: inv ? cash(inv.total) : note ? cash(amount(note)) : '—', balance: cash(left), settled: left <= 0, proofUrl: payment.fileUrl, notes: payment.notes }}/>
   }
   const genericEntries: [string, ReactNode][] = modules[key].columns.map((c) => [c.label,c.type === 'cash' ? cash(Number(entry[c.key])) : c.type === 'date' ? pretty(String(entry[c.key] ?? '')) : c.type === 'badge' ? <Badge value={String(entry[c.key])}/> : entry[c.key]])
   const mainEntries: [string, ReactNode][] = party ? [['Company',entry.name],['Contact person',entry.contact],['Phone',entry.phone],['Address',entry.address],['Status',<Badge value={String(entry.status)}/>]] : genericEntries
@@ -653,13 +753,14 @@ function RecordDetail({ detail, store, workspace, close, back, edit, open, confi
     {back && <button type="button" className={`${flat} shrink-0`} aria-label="Back" title="Back" onClick={back}><Icon name="left"/></button>}
     {peopleKey === 'clients' ? <Initials name={original?.name} className="size-12 text-base"/> : picture ? <img src={picture} alt="" className="size-12 shrink-0 rounded-full object-cover"/> : <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-erp-bg text-erp-muted"><Icon name={listIcon[key] ?? 'doc'} className="size-5"/></span>}
     <div className="min-w-0 grow"><h2 className="truncate text-lg font-semibold leading-6 tracking-tight">{title === id ? `${modules[key].title} · ${id}` : title}</h2><p className="truncate text-sm text-erp-muted">{[title === id ? '' : id, (party ? '' : entry.email) ?? entry.sku ?? ''].filter(Boolean).join(' · ')}</p></div>
-    {key !== 'products' && <button type="button" className={`${button} !min-h-8 shrink-0 !rounded-full !px-3.5`} aria-pressed={showInfo} onClick={() => setShowInfo((v) => !v)}>Personal info</button>}
+    {key !== 'products' && !['attendance', 'payroll', 'expenses', 'workshops', 'movements', 'categories'].includes(key) && <button type="button" className={`${button} !min-h-8 shrink-0 !rounded-full !px-3.5`} aria-pressed={showInfo} onClick={() => setShowInfo((v) => !v)}>Personal info</button>}
   </>
   const footer = <>
     <button type="button" className={button} onClick={close}>Close</button>
     <span className="ms-auto flex flex-wrap items-center justify-end gap-2">
       {(delivery || bill || payroll) && <button type="button" className={button} onClick={() => setPrint(true)}><Icon name="print"/> {payroll ? 'Payslip' : 'PDF Preview'}</button>}
       {mutable && <button type="button" className={button} onClick={() => edit({key,id})}><Icon name="edit" className="size-4"/>Edit {key === 'payroll' ? 'payroll line' : 'record'}</button>}
+      {key === 'attendance' && advance && entry.employee ? <button type="button" className={button} onClick={() => advance(String(entry.employee), String(entry.date ?? ''))}><Icon name="wallet" className="size-4"/>Advance payment</button> : null}
       {key === 'products' && can('Deliveries') && <button type="button" className={primary} onClick={() => edit({ key: 'deliveries', product: id })}><Icon name="truck"/>Open delivery</button>}
       {delivery && !delivery.confirmed && <button className={primary} type="button" onClick={() => confirmDelivery(id)}><Icon name="check"/>Mark as delivered</button>}
       {bill && remaining(store,bill) > 0 && can('Payments') && <button type="button" className={primary} onClick={() => edit({ key:'payments',invoice:id })}><Icon name="plus"/>Register payment</button>}
@@ -699,6 +800,21 @@ function RecordDetail({ detail, store, workspace, close, back, edit, open, confi
       </div>
     </>
   })() : null
+  // records without a profile of their own: the picture of the page on the left (the card picture, or the page icon), the main facts on its right and the other facts below, read from left to right
+  const plainKeys: Key[] = ['attendance', 'payroll', 'expenses', 'workshops', 'movements', 'categories']
+  const plainView = plainKeys.includes(key) ? (() => {
+    const cut = key === 'workshops' ? 6 : Math.min(5, Math.ceil(mainEntries.length / 2))
+    const art = key === 'workshops'
+      ? <img src={`${import.meta.env.BASE_URL}workshop-card.png`} alt="" draggable={false} className="size-full select-none object-contain" onError={(e) => { e.currentTarget.hidden = true }}/>
+      : <Icon name={listIcon[key] ?? 'doc'} className="size-20 text-erp-muted"/>
+    return <>
+      <div className="flex flex-col gap-4 sm:flex-row">
+        <div className="grid aspect-[4/3] w-full place-items-center overflow-hidden rounded-2xl bg-[#f7f6f4] p-2 sm:w-72 sm:shrink-0">{art}</div>
+        <div className="min-w-0 grow">{rows(mainEntries.slice(0, cut))}</div>
+      </div>
+      {mainEntries.length > cut && <dl className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">{mainEntries.slice(cut).map(([label, value]) => <div key={label} className="min-w-0 rounded-xl border border-erp-line bg-[#fafbfd] px-3.5 py-3"><dt className="text-xs text-erp-muted">{label}</dt><dd className="mt-1 break-words text-base font-semibold">{none(value)}</dd></div>)}</dl>}
+    </>
+  })() : null
   return <Drawer close={close} header={header} footer={footer} aside={showInfo && key !== 'products' ? sideCard : undefined}>
     <div className="flex min-h-full flex-col">
       {party && <div className="pb-3"><Summary narrow entries={key === 'clients' ? [['Total delivered',cash(profileDocs.filter((d) => d.confirmed).reduce((n,d) => n+amount(d),0))],['Total paid',cash(accountPaid)],['Outstanding balance',cash(Number(entry.balance))],['Delivery notes',profileDocs.length]] : [['Total purchases',cash(Number(entry.purchases) - storeBought + boughtTotal)],['Total paid',cash(accountPaid + boughtPaid)],['Outstanding balance',cash(Number(entry.balance) - Math.max(0, storeBought - storePaid) + Math.max(0, boughtTotal - boughtPaid))]]}/></div>}
@@ -710,7 +826,7 @@ function RecordDetail({ detail, store, workspace, close, back, edit, open, confi
           {showInfo && <div className="xl:hidden">{rows(deliveryEntries)}</div>}
         </>
         : bill ? <>{inline}{bill.attachment && <div className="py-2">{attachment(bill.attachment,'Open scanned invoice')}</div>}{bill.links.length > 0 && can('Deliveries') && section('Linked Deliveries', bill.links.length, relatedList('deliveries', rowsFor(store,'deliveries').filter((r) => bill.links.includes(r.id))), true)}{can('Payments') && section('Allocated Payments', undefined, relatedList('payments', rowsFor(store,'payments').filter((r) => r.invoice === bill.id)), true)}</>
-        : productView ?? <>{inline}{original?.fileUrl && key !== 'products' && <div className="py-2">{attachment(String(original.fileUrl),String(original.file ?? 'Open attachment'))}</div>}{key === 'stock' && can('Stock Movements') && section('Movement history', undefined, relatedList('movements', rowsFor(store,'movements').filter((r) => store.movements.some((m) => m.id === r.id && m.product === id))), true)}</>}
+        : productView ?? <>{plainView ?? inline}{original?.fileUrl && key !== 'products' && <div className="py-2">{attachment(String(original.fileUrl),String(original.file ?? 'Open attachment'))}</div>}{key === 'stock' && can('Stock Movements') && section('Movement history', undefined, relatedList('movements', rowsFor(store,'movements').filter((r) => store.movements.some((m) => m.id === r.id && m.product === id))), true)}</>}
       {tabs.length > 1 && activity}
     </div>
   </Drawer>

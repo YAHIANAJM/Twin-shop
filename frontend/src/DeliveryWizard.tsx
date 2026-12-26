@@ -83,8 +83,8 @@ export default function DeliveryWizard({ store, edit, close, commit }: { store: 
     if (skip) finish(d); else setPhase('leave')
   }
   function finish(d: Delivery) {
-    // a new delivery note goes by itself into the open invoice of its client; when there is none (or it is fully paid) a new invoice starts
-    const open = store.invoices.find((b) => b.type === 'Sales' && b.party === party && b.links.length > 0 && !b.items && !b.attachment && remaining(store, b) > 0)
+    // a new delivery note always goes by itself into the invoice of its client (the newest one), even when that invoice is fully paid; a new invoice starts only when the client has none yet
+    const open = store.invoices.find((b) => b.type === 'Sales' && b.party === party && b.links.length > 0 && !b.items && !b.attachment)
     let invoices: Bill[], detail: string
     if (open) { invoices = store.invoices.map((x) => x.id === open.id ? { ...x, links: [...x.links, d.id], total: round(x.total + amount(d)) } : x); detail = `${d.id} · ${open.id}` }
     else { const fresh: Bill = { id: next(store.invoices, 'INV'), party, type: 'Sales', date: d.date, due: offset(14, d.date), links: [d.id], total: amount(d) }; invoices = [fresh, ...store.invoices]; detail = `${d.id} · ${fresh.id}` }
@@ -153,7 +153,7 @@ export default function DeliveryWizard({ store, edit, close, commit }: { store: 
             const on = c.id === party
             const count = store.deliveries.filter((d) => d.party === c.id).length
             const owed = round(store.invoices.filter((x) => x.type === 'Sales' && x.party === c.id).reduce((n, x) => n + remaining(store, x), 0))
-            return <button key={c.id} type="button" role="radio" aria-checked={on} onClick={() => setParty(c.id)} className={`${card} grid min-w-0 grid-cols-1 content-start gap-3.5 !p-4 ${on ? 'ring-2 ring-[#2B2B2B]' : 'hover:shadow-md'}`}>
+            return <button key={c.id} type="button" role="radio" aria-checked={on} onClick={() => { setParty(c.id); if (!fromPreview) window.setTimeout(() => go(1), 180) }} className={`${card} grid min-w-0 grid-cols-1 content-start gap-3.5 !p-4 ${on ? 'ring-2 ring-[#2B2B2B]' : 'hover:shadow-md'}`}>
               <span className="flex min-w-0 items-center gap-3">
                 <Initials name={c.name} className="size-14 text-lg"/>
                 <span className="min-w-0 grow"><span className="block truncate text-base font-semibold">{String(c.name)}</span><span className="mt-0.5 block truncate text-xs text-erp-muted">{String(c.id)} · {String(c.status ?? 'Active')}</span></span>
@@ -185,10 +185,10 @@ export default function DeliveryWizard({ store, edit, close, commit }: { store: 
                 <span className="relative grid aspect-[4/3] place-items-center overflow-hidden rounded-xl bg-white">
                   <ProductPicture src={personPicture(pics[p.id] ? { ...p, avatarImage: pics[p.id] } : p, 'products')} on="grey" className="size-full"/>
                   <span className="absolute top-2.5 end-2.5"><Mark on={!!l} box/></span>
-                  <span className="absolute top-2.5 start-2.5"><Badge value={state}/></span>
                 </span>
-                <span className="min-w-0"><span className="block truncate text-base font-semibold">{String(p.baseName || p.name)}</span>
+                <span className="flex min-w-0 items-start justify-between gap-2"><span className="min-w-0"><span className="block truncate text-base font-semibold">{String(p.baseName || p.name)}</span>
                   <span className="mt-0.5 flex min-w-0 items-center gap-2 text-sm text-erp-muted"><span className="truncate">{String(p.sku ?? p.id)}</span>{colour && <span className="inline-flex shrink-0 items-center gap-1.5"><i className="size-3 rounded-full border border-black/15" style={{ background: String(p.colorHex || '#9AA0A6') }}/>{colour}</span>}</span></span>
+                  <Badge value={state}/></span>
               </button>
               {!l && <span className="mx-1 grid grid-cols-2 rounded-xl bg-white px-2.5 py-3 text-center"><span><span className={`block text-sm font-semibold ${have <= 0 ? 'text-[#b3261e]' : ''}`}>{have} units</span><span className="block text-xs text-erp-muted">In stock</span></span><span><span className="block whitespace-nowrap text-sm font-semibold">{cash(Number(p.price) || 0)}</span><span className="block text-xs text-erp-muted">Unit price</span></span></span>}
               {l && <div className="mx-1 grid grid-cols-2 gap-2 rounded-xl bg-white p-2.5">

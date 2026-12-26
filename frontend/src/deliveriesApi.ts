@@ -9,6 +9,8 @@ export type StockLevel = { id: string; stock: number }
 
 export const listDeliveries = (p: { page: number; pageSize: number; q: string; status: string; from?: string; to?: string; client?: string; product?: string }) =>
   api<Page>(`/api/deliveries?${new URLSearchParams({ page: String(p.page), pageSize: String(p.pageSize), q: p.q, status: p.status, from: p.from ?? '', to: p.to ?? '', client: p.client ?? '', product: p.product ?? '' })}`)
+/** One delivery by its number (a page opened straight from its address may not have it yet): the search finds it by code. */
+export const fetchDelivery = (id: string) => listDeliveries({ page: 1, pageSize: 8, q: id, status: '' }).then((r) => r.items.find((d) => d.id === id))
 /** The last 120 days, with lines: feeds the dashboard, client profiles and invoice linking. */
 export const recentDeliveries = () => api<{ items: DeliveryRow[] }>('/api/deliveries/recent').then((r) => r.items)
 export const createDelivery = (input: DeliveryInput) => api<{ row: DeliveryRow }>('/api/deliveries', { method: 'POST', body: JSON.stringify(input) }).then((r) => r.row)

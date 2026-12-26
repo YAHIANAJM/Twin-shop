@@ -16,6 +16,7 @@ import { stockRouter } from './sales/stock'
 import { usersRouter } from './users/routes'
 import { env } from './config/env'
 import { query } from './db/pool'
+import { workshopsRouter } from './workshops/routes'
 
 // The whole API without listening: server.ts runs it as a normal server, api/index.js (Vercel) runs it as a serverless function.
 export const app = express()
@@ -38,6 +39,7 @@ app.use(cors({ origin: env.CORS_ORIGIN, credentials: true })) // credentials: le
 for (const path of ['/api/clients', '/api/suppliers', '/api/employees', '/api/products']) app.use(path, express.json({ limit: '200kb' }))
 // a purchase may carry the supplier's quote (up to 3 MB as a file): room for it on this route only (serverless platforms cap bodies at 4.5 MB)
 app.use('/api/materials', express.json({ limit: '4400kb' }))
+app.use('/api/workshops', express.json({ limit: '4400kb' })) // a payment of sent-out work carries its proof (a PDF or a picture, 3 MB at most)
 app.use('/api/erp', express.json({ limit: '4400kb' })) // saved records may carry an attached file (up to 2 MB each)
 app.use(express.json())
 app.use(cookieParser())
@@ -60,6 +62,7 @@ app.use('/api/products', productsRouter)
 app.use('/api/deliveries', deliveriesRouter)
 app.use('/api/stock', stockRouter)
 app.use('/api/materials', materialsRouter)
+app.use('/api/workshops', workshopsRouter)
 app.use('/api/erp', recordsRouter)
 app.use('/api/alerts', alertsRouter)
 app.use('/api/assistant', assistantRouter)

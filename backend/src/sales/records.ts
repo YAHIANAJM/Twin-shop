@@ -21,13 +21,14 @@ const KINDS = {
   expenses: { read: ['Expenses', 'Dashboard', 'Financial Reports'], write: ['Expenses'] },
   attendance: { read: ['Attendance', 'Weekly Payroll', 'Employees', 'Dashboard', 'Financial Reports'], write: ['Attendance'] },
   payroll: { read: ['Weekly Payroll', 'Employees', 'Dashboard', 'Financial Reports'], write: ['Weekly Payroll'] },
+  advances: { read: ['Attendance', 'Weekly Payroll', 'Employees', 'Dashboard', 'Financial Reports'], write: ['Attendance', 'Weekly Payroll'] }, // money given to an employee before payday; taken off his weekly payroll
   categories: { read: ['Products', 'Stock Overview', 'Dashboard', 'Financial Reports'], write: ['Products', 'Stock Overview'] },
   logs: { read: ['Activity Logs', 'Clients'], write: [] as string[] }, // anybody signed in may add a line to the log
 } as const
 type Kind = keyof typeof KINDS
 const kinds = Object.keys(KINDS) as [Kind, ...Kind[]]
 const FILE_FIELDS = ['attachment', 'fileUrl'] as const
-const LIMIT: Record<Kind, number> = { invoices: 3000, payments: 5000, expenses: 3000, attendance: 8000, payroll: 3000, categories: 500, logs: 300 }
+const LIMIT: Record<Kind, number> = { invoices: 3000, payments: 5000, expenses: 3000, attendance: 8000, payroll: 3000, advances: 5000, categories: 500, logs: 300 }
 const marker = (kind: string, id: string, field: string) => `erp-file:${kind}:${id}:${field}`
 
 const mayRead = (pages: string[], k: Kind) => k === 'logs' || (KINDS[k].read as readonly string[]).some((p) => pages.includes(p))

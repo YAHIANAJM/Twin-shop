@@ -11,6 +11,7 @@ export type ReceiptData = {
   kind?: 'delivery' // paid straight on a delivery note (BL) instead of an invoice
   method: string
   reference: string
+  parts?: { method: string; amount: string; reference: string }[] // a payment made with several methods at once: one line each
   amount: string
   invoiceTotal: string
   balance: string
@@ -21,11 +22,12 @@ export type ReceiptData = {
 }
 
 /** The receipt on its own (no dialog): used by the receipt dialog and, live, beside the Register Payment form. */
-export function ReceiptTicket({ data, close }: { data: ReceiptData; close?: () => void }) {
+export function ReceiptTicket({ data, close, back }: { data: ReceiptData; close?: () => void; back?: () => void }) {
   const [print, setPrint] = useState(0) // changing it replays the printing animation
   return <>
     <style>{styles}</style>
     <div className="rt-checkout">
+      {back && <button type="button" onClick={back} aria-label="Back to the details" title="Back to the details" className="rt-close rt-back print:hidden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-4" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>}
       {close && <button type="button" onClick={close} aria-label="Close receipt" className="rt-close print:hidden"><Icon name="close" className="size-4"/></button>}
       <div className="rt-printer" aria-hidden="true"><div className="rt-slot"/><span className="rt-light"/></div>
       <div className="rt-feed">
@@ -33,7 +35,9 @@ export function ReceiptTicket({ data, close }: { data: ReceiptData; close?: () =
           <header className="rt-heading"><h2>{data.storeName}</h2><p className="rt-script">payment receipt</p></header>
           <div className="rt-meta"><span>RECEIPT NO. {data.number}</span><span>{data.date}</span></div>
           <div className="rt-columns" aria-hidden="true"><span>ITEM</span><span>AMOUNT</span></div>
-          <ul className="rt-items"><li><span className="rt-index">01</span><div className="rt-product"><span>Payment · {data.method}</span><small>{data.invoice}{data.reference ? ` · ${data.reference}` : ''}</small></div><span className="rt-price">{data.amount}</span></li></ul>
+          <ul className="rt-items">{data.parts && data.parts.length > 1
+            ? data.parts.map((x, i) => <li key={i}><span className="rt-index">{String(i + 1).padStart(2, '0')}</span><div className="rt-product"><span>Paid by {x.method}</span><small>{data.invoice}{x.reference ? ` · ${x.reference}` : ''}</small></div><span className="rt-price">{x.amount}</span></li>)
+            : <li><span className="rt-index">01</span><div className="rt-product"><span>Payment · {data.method}</span><small>{data.invoice}{data.reference ? ` · ${data.reference}` : ''}</small></div><span className="rt-price">{data.amount}</span></li>}</ul>
           <dl className="rt-summary">
             <div><dt>Client</dt><dd>{data.client}</dd></div>
             <div><dt>{data.kind === 'delivery' ? 'Delivery note (BL)' : 'Invoice'}</dt><dd>{data.invoice}</dd></div>
@@ -53,17 +57,18 @@ export function ReceiptTicket({ data, close }: { data: ReceiptData; close?: () =
   </>
 }
 
-export default function PaymentReceipt({ data, close }: { data: ReceiptData; close: () => void }) {
+export default function PaymentReceipt({ data, close, back }: { data: ReceiptData; close: () => void; back?: () => void }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => { ref.current?.showModal() }, [])
   return <dialog ref={ref} onCancel={close} onClick={(e) => { if (e.target === ref.current) close() }} aria-label="Payment receipt" className="erp-print m-auto max-h-dvh w-[min(100vw,30rem)] overflow-y-auto bg-transparent p-4 text-erp-text outline-none backdrop:bg-[#141414]/70 backdrop:backdrop-blur-sm">
-    <ReceiptTicket data={data} close={close}/>
+    <ReceiptTicket data={data} close={close} back={back}/>
   </dialog>
 }
 
 const styles = `
 .rt-checkout{--rt-ink:#2B2B2B;width:100%;position:relative;isolation:isolate;color:#242225;font-family:'Courier New',monospace;font-weight:600;-webkit-font-smoothing:antialiased}.rt-checkout *{box-sizing:border-box}
 .rt-close{position:absolute;top:-6px;inset-inline-end:-6px;z-index:6;display:grid;place-items:center;width:32px;height:32px;border:0;border-radius:50%;background:#fff;color:#2B2B2B;cursor:pointer;box-shadow:0 2px 8px #0006}
+.rt-close.rt-back{inset-inline-end:auto;inset-inline-start:-6px}
 .rt-printer{height:80px;position:relative;z-index:3;border-radius:15px;border:1px solid #c5c3c6;background:linear-gradient(180deg,#efedf0 0%,#a09fa1 5%,#f2f1f1 12%,#c9c8ca 26%,#99999d 56%,#b4b3b6 90%,#8d8b8e 100%);box-shadow:0 3px 3px #0005,0 16px 27px #09020d40,inset 0 0 0 5px #ffffff38,inset 0 1px 2px 2px #fff9}
 .rt-slot{position:absolute;left:8%;right:8%;top:38px;height:7px;border-radius:8px;background:#17151a;box-shadow:0 -2px 2px #0005,0 2px 1px #fff9,inset 0 2px 2px #000}
 .rt-light{position:absolute;width:4px;height:4px;right:5%;top:40px;border-radius:50%;background:#c9e6bb;box-shadow:0 0 5px #d8f8c3}

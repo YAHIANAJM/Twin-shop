@@ -1,20 +1,28 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import InvoiceSheet, { type SheetData } from './InvoicePreview'
 import { cash, pretty, type Entry } from './erpData'
 import { Badge, FilterMenu, FooterPager, Icon, Pager, control, type PanelItem, type Period, type TableFilter } from './erpUI'
 
-function InvoiceCard({ r, sheet, open }: { r: Entry; sheet?: SheetData; open: (id: string) => void }) {
+/** The big preview: the invoice paper on a dark box in the middle of the screen (same look as when an invoice is created). Click outside it, or press Esc, to close it. */
+export function Big({ data, close }: { data: SheetData; close: () => void }) {
+  useEffect(() => { const key = (e: KeyboardEvent) => { if (e.key === 'Escape') close() }; window.addEventListener('keydown', key); return () => window.removeEventListener('keydown', key) }, [close])
+  return createPortal(<div role="dialog" aria-modal="true" aria-label={`Invoice ${data.number} preview`} onClick={close} className="fixed inset-0 z-50 grid cursor-zoom-out place-items-center bg-[#141414]/40 p-4 backdrop-blur-sm">
+    <div className="max-h-[92dvh] w-[min(96vw,52rem)] overflow-y-auto rounded-xl bg-[#1f1f1f] p-5 shadow-2xl [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"><InvoiceSheet live bare data={data} /></div>
+  </div>, document.body)
+}
+
+function InvoiceCard({ r, sheet, open, pay }: { r: Entry; sheet?: SheetData; open: (id: string) => void; pay?: (id: string) => void }) {
+  const [show, setShow] = useState(false)
   const left = Number(r.balance) || 0
-  // every preview shows the same height of paper (the same dark gap above and below); a long invoice is cut and fades out
-  const paper = useRef<HTMLDivElement>(null)
-  const [cut, setCut] = useState(false)
-  useLayoutEffect(() => { const el = paper.current; if (el) setCut(el.scrollHeight > el.clientHeight + 2) }, [sheet])
+  // every preview shows the same part of the paper on the grey of the card, with the same gap on the top, the left and the right; the bottom fades out
   return <article aria-label={String(r.id)} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 rounded-2xl bg-[#f2f1ef] px-5 py-5">
-    <button type="button" aria-label={`Open invoice ${r.id}`} title="View details" onClick={() => open(String(r.id))}
-      className="relative h-60 w-full cursor-pointer overflow-hidden rounded-xl bg-[#1f1f1f] outline-offset-2">
-      {sheet ? <div ref={paper} aria-hidden="true" className="pointer-events-none absolute start-1/2 top-4 flex h-[612px] w-[768px] origin-top -translate-x-1/2 scale-[.34] flex-col overflow-hidden rounded-xl rtl:translate-x-1/2"><InvoiceSheet bare data={sheet} /></div> : <span className="grid size-full place-items-center text-sm text-white/60">No preview</span>}
-      {cut && <span className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-[#1f1f1f] via-[#1f1f1f]/70 to-transparent" />}
+    <button type="button" aria-label={`Preview invoice ${r.id}`} title="Preview invoice" onClick={() => sheet && setShow(true)}
+      className="relative h-60 w-full cursor-pointer overflow-hidden rounded-xl outline-offset-2 [container-type:inline-size]">
+      {sheet ? <div aria-hidden="true" style={{ scale: 'calc(tan(atan2(100cqw - 3rem, 768px)))' }} className="pointer-events-none absolute start-1/2 top-6 flex h-[612px] w-[768px] origin-top -translate-x-1/2 flex-col overflow-hidden rounded-xl bg-white shadow-[0_0_0_2px_rgba(0,0,0,0.08)] rtl:translate-x-1/2"><InvoiceSheet bare data={sheet} /></div> : <span className="grid size-full place-items-center text-sm text-erp-muted">No preview</span>}
+      {sheet && <span className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-[#f2f1ef] via-[#f2f1ef]/70 to-transparent" />}
     </button>
+    {show && sheet && <Big data={sheet} close={() => setShow(false)} />}
     <div className="flex items-start justify-between gap-3">
       <div className="min-w-0"><h2 className="truncate text-base font-semibold tracking-[-0.02em]">{String(r.id)}</h2><p className="mt-0.5 truncate text-sm text-erp-muted">{String(r.party)}</p></div>
       <Badge value={String(r.status)} />
@@ -23,14 +31,15 @@ function InvoiceCard({ r, sheet, open }: { r: Entry; sheet?: SheetData; open: (i
       {([['Total', cash(Number(r.total) || 0)], ['Paid', cash(Number(r.paid) || 0)], ['Remaining', cash(left)]] as const).map(([label, value]) => <div key={label}><dd className={`whitespace-nowrap text-sm font-semibold ${label === 'Remaining' && left > 0 ? 'text-[#b3261e]' : ''}`}>{label === 'Total' ? <span className="whitespace-nowrap rounded-full bg-erp-action px-2.5 py-0.5 text-erp-on-action">{value}</span> : value}</dd><dt className="text-xs text-erp-muted">{label}</dt></div>)}
     </dl>
     <p className="flex justify-between text-xs text-erp-muted"><span>Issued {pretty(String(r.date ?? ''))}</span><span>Due {pretty(String(r.due ?? ''))}</span></p>
-    <div className="flex gap-2">
+    <div className="flex flex-wrap gap-2">
+      {pay && r.type === 'Sales' && left > 0 && <button type="button" onClick={() => pay(String(r.id))} className="inline-flex min-h-9 grow items-center justify-center gap-1.5 rounded-lg bg-erp-action px-3 text-sm font-semibold text-erp-on-action hover:brightness-95"><Icon name="wallet" className="size-4" />Register payment</button>}
       <button type="button" onClick={() => open(String(r.id))} className="inline-flex min-h-9 grow items-center justify-center rounded-lg border border-erp-line bg-white px-3 text-sm font-medium hover:bg-erp-bg">View details</button>
     </div>
   </article>
 }
 
-/** Invoices as cards: each card holds a small preview of the invoice paper on a dark box; click it and the invoice details open. */
-export default function InvoiceCards({ name, rows, sheetOf, open, toolbar, filters = [], period }: { name: string; rows: Entry[]; sheetOf: (id: string) => SheetData | undefined; open: (id: string) => void; toolbar?: ReactNode; filters?: TableFilter[]; period?: Period }) {
+/** Invoices as cards: each card holds a small preview of the invoice paper on a dark box; click it and the full invoice opens in the middle of the screen. */
+export default function InvoiceCards({ name, rows, sheetOf, open, pay, toolbar, filters = [], period }: { name: string; rows: Entry[]; sheetOf: (id: string) => SheetData | undefined; open: (id: string) => void; pay?: (id: string) => void; toolbar?: ReactNode; filters?: TableFilter[]; period?: Period }) {
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState('')
   const [extra, setExtra] = useState<Record<string, string>>({})
@@ -51,7 +60,7 @@ export default function InvoiceCards({ name, rows, sheetOf, open, toolbar, filte
       <FilterMenu filters={panel} count={panel.filter((f) => f.value).length} period={period} clear={() => { setStatus(''); setExtra({}) }} />
       {toolbar}
     </div>
-    {shown.length ? <div className="grid grid-cols-1 gap-5 @md:grid-cols-2 @2xl:grid-cols-[repeat(4,minmax(0,1fr))]">{shown.map((r) => <InvoiceCard key={r.id} r={r} sheet={sheetOf(r.id)} open={open} />)}</div>
+    {shown.length ? <div className="grid grid-cols-1 gap-5 @md:grid-cols-2 @2xl:grid-cols-[repeat(4,minmax(0,1fr))]">{shown.map((r) => <InvoiceCard key={r.id} r={r} sheet={sheetOf(r.id)} open={open} pay={pay} />)}</div>
       : <p className="rounded-2xl border border-erp-line px-4 py-10 text-center text-sm text-erp-muted">No matching {name.toLowerCase()}.</p>}
     <FooterPager><Pager total={found.length} page={active} size={size} onPage={setPage} onSize={(n) => { setSize(n); setPage(1) }} /></FooterPager>
   </section>

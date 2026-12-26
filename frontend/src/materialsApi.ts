@@ -2,9 +2,9 @@ import { api } from './auth/AuthContext'
 import type { Entry } from './erpData'
 
 // Materials (what we buy from suppliers) and their purchases: the real API / database.
-export type MaterialRow = Entry & { id: string; name: string; unit: string; stock: number; unitCost: number; value: number; supplier: string; lastPurchase: string }
-export type Purchase = { id: string; date: string; supplier: string; qty: number; unit: string; unitPrice: number; total: number; hasQuote: boolean; quoteName: string; notes: string; paid: number; status: string }
-export type PurchaseInput = { material: string; unit: string; supplier?: string; qty: number; unitPrice: number; date: string; notes: string; paid?: number; quoteName?: string; quoteData?: string }
+export type MaterialRow = Entry & { id: string; name: string; unit: string; stock: number; unitCost: number; value: number; supplier: string; lastPurchase: string; image?: string }
+export type Purchase = { id: string; date: string; supplier: string; qty: number; unit: string; unitPrice: number; total: number; hasQuote: boolean; quoteName: string; notes: string; paid: number; status: string; docs?: number }
+export type PurchaseInput = { material: string; unit: string; supplier?: string; qty: number; unitPrice: number; date: string; notes: string; paid?: number; image?: string; quoteName?: string; quoteData?: string }
 type Page = { items: MaterialRow[]; total: number; page: number; pageSize: number; pages: number }
 
 export const listMaterials = (p: { page: number; pageSize: number; q: string; filters?: Record<string, string> }) => api<Page>(`/api/materials?${new URLSearchParams({ page: String(p.page), pageSize: String(p.pageSize), q: p.q, ...Object.fromEntries(Object.entries(p.filters ?? {}).filter(([, v]) => v !== '')) })}`)
@@ -22,6 +22,19 @@ export const deletePurchase = (code: string) => api<{ ok: boolean }>(`/api/mater
 export const payPurchase = (code: string, amount: number) => api<{ ok: boolean; paid: number }>(`/api/materials/purchases/${encodeURIComponent(code)}/pay`, { method: 'POST', body: JSON.stringify({ amount }) })
 export const getQuote = (code: string) => api<{ name: string; data: string }>(`/api/materials/purchases/${encodeURIComponent(code)}/quote`)
 export const createPurchase = (input: PurchaseInput) => api<{ purchase: { id: string; material: string } }>('/api/materials/purchases', { method: 'POST', body: JSON.stringify(input) }).then((r) => r.purchase)
+
+/** The papers kept with a purchase: delivery notes (BL), quotes (devis), invoices (facture) or other. */
+export type DocKind = 'BL' | 'Devis' | 'Facture' | 'Other'
+export type PurchaseDoc = { id: string; kind: DocKind; name: string; mime: string; size: number; date: string }
+export const listDocuments = (purchase: string) => api<{ items: PurchaseDoc[] }>(`/api/materials/purchases/${encodeURIComponent(purchase)}/documents`).then((r) => r.items)
+export const addDocument = (purchase: string, input: { kind: DocKind; name: string; data: string }) => api<{ document: PurchaseDoc }>(`/api/materials/purchases/${encodeURIComponent(purchase)}/documents`, { method: 'POST', body: JSON.stringify(input) }).then((r) => r.document)
+/** Opens a paper in a new tab (the old quote of a purchase has the id "quote"). */
+export async function openDocument(purchase: string, id: string) {
+  if (id === 'quote') return openQuote(purchase)
+  const d = await api<{ name: string; data: string }>(`/api/materials/documents/${encodeURIComponent(id)}`)
+  const blob = await (await fetch(d.data)).blob()
+  window.open(URL.createObjectURL(blob), '_blank', 'noopener')
+}
 
 /** Reads a file as a data URL (what the server stores for the supplier's quote). */
 export const readAsDataUrl = (file: File) => new Promise<string>((resolve, reject) => {

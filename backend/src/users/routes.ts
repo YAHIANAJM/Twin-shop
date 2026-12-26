@@ -5,11 +5,14 @@ import { authenticateToken, requireRole } from '../auth/middleware'
 import { MIN_PASSWORD, hashPassword, temporaryPassword } from '../auth/password'
 import { env } from '../config/env'
 import { pool } from '../db/pool'
+import { readLimit, writeLimit } from '../people/parties'
 import { APP_GUIDE } from '../assistant/knowledge/app-guide'
 import { appUrl, mailEnabled, sendInviteEmail } from '../mail/mailer'
 
 export const usersRouter = Router()
 usersRouter.use(authenticateToken, requireRole('director'))
+const readCalls = readLimit(), writeCalls = writeLimit() // reading: 120 calls a minute, changing: 20 a minute, per person
+usersRouter.use((req, res, next) => (req.method === 'GET' ? readCalls : writeCalls)(req, res, next))
 
 const COLUMNS = 'id, code, full_name as name, email, role, status, version, must_change_password as "mustChangePassword", pages, created_at as "createdAt"'
 const fail = (res: import('express').Response, status: number, code: string, message: string) => res.status(status).json({ error: { code, message } })
@@ -25,6 +28,7 @@ const createBody = z.object({
   role: z.enum(['director', 'assistant']).default('assistant'),
   // Optional: when omitted the server generates a temporary password and returns it once.
   password: z.string().min(MIN_PASSWORD).max(200).optional(),
+  pages: pagesList.optional(), // the pages an Assistant can open (a Director always has every page)
 })
 const updateBody = z.object({
   name: z.string().trim().min(2).max(100).optional(),
@@ -37,7 +41,7 @@ const updateBody = z.object({
 
 // GET /api/users
 usersRouter.get('/', async (_req, res) => {
-  const { rows } = await pool.query(`select ${COLUMNS} from users order by code`)
+  const { rows } = await pool.query(`select ${COLUMNS} from users order by code limit 500`)
   res.json({ users: rows })
 })
 
@@ -46,11 +50,12 @@ usersRouter.post('/', async (req, res) => {
   const body = createBody.safeParse(req.body)
   if (!body.success) return fail(res, 400, 'BAD_REQUEST', 'Name, a valid email and a role are required')
   const { name, email, role, password } = body.data
+  const pages = role === 'director' ? null : body.data.pages ?? null // no list = the Assistant default
   const temp = password ?? temporaryPassword()
   try {
     const { rows } = await pool.query(
-      `insert into users (full_name, email, password_hash, role, must_change_password) values ($1,$2,$3,$4,true) returning ${COLUMNS}`,
-      [name, email, await hashPassword(temp), role],
+      `insert into users (full_name, email, password_hash, role, must_change_password, pages) values ($1,$2,$3,$4,true,$5) returning ${COLUMNS}`,
+      [name, email, await hashPassword(temp), role, pages],
     )
     console.log(`[users] ${req.user!.code} created ${rows[0].code} (${role})`)
     res.status(201).json({ user: rows[0], temporaryPassword: temp }) // shown once, never stored in plain text

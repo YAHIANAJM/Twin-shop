@@ -36,6 +36,8 @@ interface UserRow {
 // Compared against when the email is unknown, so "unknown email" and "wrong password" take the same time.
 const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 12)
 
+// refreshing the session, signing out and asking who I am: 60 calls a minute from one address
+const sessionLimiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false, handler: (_req, res) => { res.status(429).json({ error: { code: 'RATE_LIMITED', message: 'Too many requests, slow down a little.' } }) } })
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 10,
@@ -118,7 +120,7 @@ authRouter.post('/login', loginLimiter, async (req, res) => {
 // POST /api/auth/refresh  (refresh token comes from the httpOnly cookie)
 // Rotation: the presented token is revoked and replaced. Presenting an already-revoked token means it was
 // stolen or replayed, so the whole family is revoked and the user must log in again.
-authRouter.post('/refresh', async (req, res) => {
+authRouter.post('/refresh', sessionLimiter, async (req, res) => {
   const fail = (code: string, message: string) => {
     res.clearCookie(COOKIE, { ...cookieOptions, maxAge: undefined })
     return res.status(401).json({ error: { code, message } })
@@ -188,7 +190,7 @@ authRouter.post('/refresh', async (req, res) => {
 })
 
 // POST /api/auth/logout - revokes this browser's session (works even if the access token already expired)
-authRouter.post('/logout', async (req, res) => {
+authRouter.post('/logout', sessionLimiter, async (req, res) => {
   const raw = req.cookies?.[COOKIE] as string | undefined
   if (raw) {
     try {
@@ -204,7 +206,7 @@ authRouter.post('/logout', async (req, res) => {
 })
 
 // GET /api/auth/me - who am I (from the access token)
-authRouter.get('/me', authenticateToken, (req, res) => res.json({ user: req.user }))
+authRouter.get('/me', sessionLimiter, authenticateToken, (req, res) => res.json({ user: req.user }))
 
 // POST /api/auth/change-password  { current_password, new_password }
 // Ends every other session of this user and starts a new one, so a stolen session cannot outlive a password change.

@@ -23,8 +23,15 @@ const purchase = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   notes: text(300).default(''),
   paid: z.number().min(0).max(100_000_000).default(0), // what was paid to the supplier already
+  image: z.string().regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/).max(150_000).optional(), // a small picture of the material (the browser resizes it first)
   quoteName: text(150).optional(),
   quoteData: z.string().regex(/^data:(application\/pdf|image\/(png|jpeg|webp));base64,[A-Za-z0-9+/=]+$/).max(4_200_000).optional(),
+})
+
+const document = z.object({
+  kind: z.enum(['BL', 'Devis', 'Facture', 'Other']),
+  name: text(150).min(1),
+  data: z.string().regex(/^data:(application\/pdf|image\/(png|jpeg|webp));base64,[A-Za-z0-9+/=]+$/).max(4_200_000),
 })
 
 // GET /api/materials?page=1&pageSize=8&q=
@@ -48,7 +55,7 @@ materialsRouter.get('/', read, needs(PAGES), async (req, res) => {
     const current = Math.min(page, pages)
     const { rows } = await query(
       `select m.code as id, m.name, m.unit, m.stock_qty::float8 as stock, m.unit_cost::float8 as "unitCost", (m.stock_qty * m.unit_cost)::float8 as value,
-              coalesce(s.company_name, '') as supplier,
+              coalesce(s.company_name, '') as supplier, coalesce(m.avatar_image, '') as image,
               coalesce((select to_char(max(p.purchase_date), 'YYYY-MM-DD') from material_purchases p where p.material_id = m.id and not p.deleted), '') as "lastPurchase"
          from materials m left join suppliers s on s.id = m.supplier_id
         where ${where} order by m.created_at desc, m.code desc ${c.limit()}`, [...c.args, pageSize, (current - 1) * pageSize])
@@ -91,7 +98,8 @@ materialsRouter.get('/:code/purchases', read, needs(PAGES), async (req, res) => 
     const { rows } = await query(
       `select p.code as id, to_char(p.purchase_date, 'YYYY-MM-DD') as date, coalesce(s.company_name, '') as supplier, p.qty::float8 as qty, p.unit, p.unit_price::float8 as "unitPrice",
               (p.qty * p.unit_price)::float8 as total, p.quote_name is not null as "hasQuote", coalesce(p.quote_name, '') as "quoteName", coalesce(p.notes, '') as notes,
-              p.paid::float8 as paid, ${STATUS} as status
+              p.paid::float8 as paid, ${STATUS} as status,
+              (select count(*)::int from purchase_documents d where d.purchase_id = p.id and not d.deleted) + (case when p.quote_name is not null then 1 else 0 end) as docs
          from material_purchases p join materials m on m.id = p.material_id left join suppliers s on s.id = p.supplier_id
         where m.code = $1 and not p.deleted order by p.created_at desc limit 200`, [String(req.params.code)])
     res.json({ items: rows })
@@ -104,6 +112,46 @@ materialsRouter.get('/purchases/:code/quote', read, needs(PAGES), async (req, re
     const r = (await query<{ name: string; data: string }>('select quote_name as name, quote_data as data from material_purchases where code = $1 and quote_data is not null and not deleted', [String(req.params.code)])).rows[0]
     return r ? res.json(r) : fail(res, 404, 'NOT_FOUND', 'No quote was uploaded for this purchase')
   } catch (err) { return dbError(res, err, 'material quote') }
+})
+
+// GET /api/materials/purchases/:code/documents -> the papers kept with a purchase (BL / devis / facture ...), without the files themselves.
+// The quote uploaded with the purchase itself is listed first, as a "Devis" with the id "quote".
+materialsRouter.get('/purchases/:code/documents', read, needs(PAGES), async (req, res) => {
+  try {
+    const code = String(req.params.code)
+    const quote = (await query<{ name: string; date: string }>("select quote_name as name, to_char(created_at, 'YYYY-MM-DD') as date from material_purchases where code = $1 and quote_name is not null and not deleted", [code])).rows[0]
+    const { rows } = await query(
+      `select d.code as id, d.kind, d.name, d.mime, d.size, to_char(d.created_at, 'YYYY-MM-DD') as date
+         from purchase_documents d join material_purchases p on p.id = d.purchase_id
+        where p.code = $1 and not p.deleted and not d.deleted order by d.created_at desc limit 100`, [code])
+    res.json({ items: [...(quote ? [{ id: 'quote', kind: 'Devis', name: quote.name, mime: '', size: 0, date: quote.date }] : []), ...rows] })
+  } catch (err) { dbError(res, err, 'purchase documents') }
+})
+
+// POST /api/materials/purchases/:code/documents  { kind, name, data }  (a PDF or a picture up to 3 MB)
+materialsRouter.post('/purchases/:code/documents', write, needs(PAGES), async (req, res) => {
+  const b = document.safeParse(req.body)
+  if (!b.success) return fail(res, 400, 'BAD_REQUEST', 'Choose the kind of paper (BL, devis, facture) and a PDF, PNG, JPG or WebP file up to 3 MB.')
+  const d = b.data
+  try {
+    const p = (await query<{ id: string }>('select id from material_purchases where code = $1 and not deleted', [String(req.params.code)])).rows[0]
+    if (!p) return fail(res, 404, 'NOT_FOUND', 'This purchase does not exist')
+    const mime = d.data.slice(5, d.data.indexOf(';'))
+    const size = Math.floor((d.data.length - d.data.indexOf(',') - 1) * 3 / 4)
+    const row = (await query<{ code: string }>(
+      'insert into purchase_documents (purchase_id, kind, name, mime, size, data, created_by) values ($1, $2, $3, $4, $5, $6, $7) returning code',
+      [p.id, d.kind, d.name, mime, size, d.data, req.user!.sub])).rows[0]
+    console.log(`[materials] ${req.user!.code} added ${d.kind} ${row.code} to ${String(req.params.code)}`)
+    res.status(201).json({ document: { id: row.code, kind: d.kind, name: d.name, mime, size, date: new Date().toISOString().slice(0, 10) } })
+  } catch (err) { dbError(res, err, 'purchase document') }
+})
+
+// GET /api/materials/documents/:code -> { name, data } (the file as a data URL)
+materialsRouter.get('/documents/:code', read, needs(PAGES), async (req, res) => {
+  try {
+    const r = (await query<{ name: string; data: string }>('select name, data from purchase_documents where code = $1 and not deleted and data is not null', [String(req.params.code)])).rows[0]
+    return r ? res.json(r) : fail(res, 404, 'NOT_FOUND', 'This document does not exist')
+  } catch (err) { return dbError(res, err, 'purchase document file') }
 })
 
 // POST /api/materials/purchases  (creates the material the first time its name is used)
@@ -122,9 +170,9 @@ materialsRouter.post('/purchases', write, needs(PAGES), async (req, res) => {
       if (!supplierId) { await client.query('rollback'); return fail(res, 400, 'BAD_REQUEST', 'Choose a supplier from the list') }
     }
     let m = (await client.query<{ id: string; code: string; unit: string }>('select id, code, unit from materials where lower(name) = lower($1) and not deleted for update', [d.material])).rows[0]
-    if (!m) m = (await client.query<{ id: string; code: string; unit: string }>('insert into materials (name, unit) values ($1, $2) returning id, code, unit', [d.material, d.unit])).rows[0]
+    if (!m) m = (await client.query<{ id: string; code: string; unit: string }>('insert into materials (name, unit, avatar_image) values ($1, $2, $3) returning id, code, unit', [d.material, d.unit, d.image ?? null])).rows[0]
     else if (m.unit.toLowerCase() !== d.unit.toLowerCase()) { await client.query('rollback'); return fail(res, 409, 'UNIT_MISMATCH', `This material is counted in ${m.unit}. Use the same unit.`) }
-    await client.query('update materials set stock_qty = stock_qty + $2, unit_cost = $3, supplier_id = coalesce($4, supplier_id), version = version + 1 where id = $1', [m.id, d.qty, d.unitPrice, supplierId])
+    await client.query('update materials set stock_qty = stock_qty + $2, unit_cost = $3, supplier_id = coalesce($4, supplier_id), avatar_image = coalesce($5, avatar_image), version = version + 1 where id = $1', [m.id, d.qty, d.unitPrice, supplierId, d.image ?? null])
     const p = (await client.query<{ code: string }>(
       `insert into material_purchases (material_id, supplier_id, qty, unit, unit_price, purchase_date, quote_name, quote_data, notes, created_by, paid)
        values ($1,$2,$3,$4,$5,$6,$7,$8,nullif($9,''),$10,$11) returning code`,
