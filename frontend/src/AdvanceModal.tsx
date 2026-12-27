@@ -18,7 +18,7 @@ export default function AdvanceModal({ employees, advances, payroll, employee, d
     const amount = Number(f.get('amount'))
     if (!who) return setError('Choose the employee.')
     if (!(amount > 0)) return setError('Enter the amount of the advance.')
-    const problem = save({ employee: who, date, amount, note: String(f.get('note') ?? '').trim() })
+    const problem = save({ employee: who, date, amount, note: ''})
     if (problem) setError(problem)
   }
   return <Modal title="Advance payment" close={close} width="w-[min(94vw,30rem)]">
@@ -28,7 +28,6 @@ export default function AdvanceModal({ employees, advances, payroll, employee, d
         <Field label="Amount (DH)" required><input name="amount" className={control} type="number" min="1" step=".01" required autoFocus/></Field>
         <Field label="Date" required><input className={control} type="date" required value={date} onChange={(e) => e.target.value && setDate(e.target.value)}/></Field>
       </div>
-      <Field label="Note"><input name="note" className={control} maxLength={120} placeholder="Optional"/></Field>
       {person && <p className="rounded-lg bg-erp-bg p-3 text-sm">Already taken in the week of {pretty(from)}: <strong>{cash(taken)}</strong>. The advance is taken off his net salary in that week's payroll.</p>}
       {error && <p role="alert" className="text-sm font-medium text-[#b3261e]">{error}</p>}
       <div className="flex flex-wrap justify-end gap-2"><button type="button" onClick={close} className={button}>Cancel</button><button type="submit" className={primary}><Icon name="check"/>Save advance</button></div>

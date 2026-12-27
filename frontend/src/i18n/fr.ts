@@ -470,11 +470,14 @@ const pairs: [string, string][] = [
   ['Create invoice', 'Créer une facture'], ['Proof of payment: cash receipt, check photo or card slip (optional)', 'Justificatif de paiement : reçu en espèces, photo du chèque ou ticket carte (facultatif)'],
   ['All Time', 'Toute la période'], ['Export', 'Exporter'], ['PDF document', 'Document PDF'], ['Excel spreadsheet', 'Feuille Excel'], ['Word document', 'Document Word'], ['CSV file', 'Fichier CSV'],
   ['Clients, suppliers, materials, samples, orders and stock — managed together in one workspace.', 'Clients, fournisseurs, matières, échantillons, commandes et stock — gérés ensemble dans un seul espace.'],
+  ['Partly approved', 'Partiellement approuvé'], ['Review the deductions before approving this line.', 'Vérifiez les retenues avant d’approuver cette ligne.'], ['Approve the attendance records of this employee first.', 'Approuvez d’abord les présences de cet employé.'],
 ]
 export const fr: Record<string, string> = Object.fromEntries(pairs)
 
 /** Sentences with a changing part. $1 = the part (it is translated too). */
 export const frPatterns: [RegExp, string][] = [
+  [/^Approve payroll of (.+)\?$/, 'Approuver la paie de $1 ?'],
+  [/^Edit stock · (.+)$/, 'Modifier le stock · $1'],
   [/^Colour (\d+)$/, 'Couleur $1'],
   [/^No attendance in this week\. Switched to the week of (.+), which has some: press Calculate again\.$/, 'Aucune présence cette semaine. Passage à la semaine du $1 qui en a : appuyez de nouveau sur Calculer.'],
   [/^Overtime hours · (.+)\/h$/, 'Heures supp. · $1/h'],

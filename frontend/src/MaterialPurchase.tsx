@@ -22,9 +22,9 @@ const PRESETS: { group: string; items: [string, string][] }[] = [
 const NEW = '__new'
 
 /** Record what we bought from a supplier: the material, how much, the price of ONE unit (piece, kg, metre... free text) and, if we have it, the supplier's quote (devis). */
-export function PurchaseModal({ suppliers, close, saved }: { suppliers: Entry[]; close: () => void; saved: (code: string, material: string) => void }) {
+export function PurchaseModal({ suppliers, close, saved, material }: { suppliers: Entry[]; close: () => void; saved: (code: string, material: string) => void; material?: { name: string; image?: string } }) {
   const [known, setKnown] = useState<{ id: string; name: string; unit: string }[]>([])
-  const [choice, setChoice] = useState('') // a name from the list, or NEW = a material that is not listed
+  const [choice, setChoice] = useState(material?.name ?? '') // a name from the list, or NEW = a material that is not listed
   const [custom, setCustom] = useState('')
   const [unit, setUnit] = useState('Piece')
   const [supplier, setSupplier] = useState('')
@@ -63,13 +63,13 @@ export function PurchaseModal({ suppliers, close, saved }: { suppliers: Entry[];
     } catch (e) { setError(e instanceof ApiError ? e.message : e instanceof Error ? e.message : 'Could not save. Check your connection and try again.'); setBusy(false) }
   }
 
-  return <Modal title="Record a purchase" close={close}>
+  return <Modal title={material ? `Edit stock · ${material.name}` : 'Record a purchase'} close={close}>
     <form onSubmit={submit} className="grid gap-3.5">
       {/* the same shape as "Add client / employee": a picture on the left, a thin line, the fields on the right */}
       <div className="grid gap-6 sm:grid-cols-[18rem_1px_minmax(0,1fr)] sm:gap-8">
         <div className="mx-auto grid w-52 content-start gap-2.5">
           <span className="grid aspect-square w-full place-items-center overflow-hidden rounded-2xl border border-erp-line bg-white p-3">
-            {image ? <img src={image} alt="Material picture" draggable={false} className="size-full select-none rounded-xl object-contain"/> : <MaterialArt kind={kindOf(name)} className="size-full"/>}
+            {(image || material?.image) ? <img src={image || material?.image} alt="Material picture" draggable={false} className="size-full select-none rounded-xl object-contain"/> : <MaterialArt kind={kindOf(name)} className="size-full"/>}
           </span>
           <div className="flex gap-2">
             <label className={`${button} min-w-0 grow cursor-pointer`}><Icon name="upload" className="size-4"/>Upload image<input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" aria-label="Upload an image of the material" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) resized(f, true).then((url) => { setImage(url) }).catch((err: Error) => setError(err.message)) }}/></label>

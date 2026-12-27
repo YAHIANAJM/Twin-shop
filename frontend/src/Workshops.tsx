@@ -111,7 +111,7 @@ export function WorkshopModal({ row, close, saved, preset }: { row?: Entry; clos
     if (!v('work') || !partner.trim()) return setError('Write the work and the workshop or client.')
     if (!(Number(qty) > 0)) return setError('Enter the quantity of pieces.')
     if (!(Number(price) >= 0) || price === '') return setError('Enter the price of one piece.')
-    const input = { direction: direction as 'Sending' | 'Receiving', work: v('work'), partner: partner.trim(), workshopNo: number.trim(), address: address.trim(), qty: Number(qty), price: Number(price), paid: Math.min(total, Number(v('paid')) || 0), date: v('date'), status: v('status'), note: v('note') }
+    const input = { direction: direction as 'Sending' | 'Receiving', work: v('work'), partner: partner.trim(), workshopNo: number.trim(), address: address.trim(), qty: Number(qty), price: Number(price), paid: Math.min(total, Number(v('paid')) || 0), date: v('date'), status: v('status'), note: String(row?.note ?? '') }
     setBusy(true); setError('')
     try {
       const out = row ? await updateJob(String(row.id), { ...input, version: Number(row.version) || 1 }) : await createJob(input)
@@ -136,10 +136,9 @@ export function WorkshopModal({ row, close, saved, preset }: { row?: Entry; clos
       <p className="rounded-lg bg-erp-bg p-3 text-sm">Total: <strong>{cash(total)}</strong>{Number(qty) > 0 && Number(price) >= 0 && price !== '' ? <span className="text-erp-muted"> · {new Intl.NumberFormat('en-US').format(Number(qty))} × {cash(Number(price))}</span> : null}</p>
       <div className="grid gap-3.5 sm:grid-cols-3">
         <Field label="Date" required><input name="date" className={control} type="date" required defaultValue={String(row?.date ?? day())}/></Field>
-        <Field label="Status"><select name="status" className={control} defaultValue={String(row?.status ?? 'In progress')}><option>In progress</option><option>Done</option></select></Field>
+        <Field label="Status"><select name="status" className={control} defaultValue={String(row?.status ?? 'In progress')}><option value="In progress">In progress</option><option value="Done">Done</option></select></Field>
         {row ? <Field label={out ? 'Paid by us (DH)' : 'Paid to us (DH)'}><input className={`${control} bg-erp-bg`} value={String(row.paid ?? 0)} readOnly disabled/></Field> : <Field label="Already paid (DH)"><input name="paid" className={control} type="number" min="0" step=".01" defaultValue="0"/></Field>}
       </div>
-      <Field label="Note"><input name="note" className={control} maxLength={160} placeholder="Optional" defaultValue={String(row?.note ?? '')}/></Field>
       {error && <p role="alert" className="text-sm font-medium text-[#b3261e]">{error}</p>}
       <div className="flex flex-wrap justify-end gap-2"><button type="button" onClick={close} className={button}>Cancel</button><button type="submit" disabled={busy} className={primary}><Icon name="check"/>{busy ? 'Saving…' : 'Save work'}</button></div>
     </form>
@@ -154,7 +153,6 @@ export function WorkshopPayModal({ row, close, saved }: { row: Entry; close: () 
   const [parts, setParts] = useState<{ method: string; amount: string; reference: string }[]>([{ method: payMethods[0], amount: String(left), reference: '' }])
   const [amount, setAmount] = useState(String(left))
   const [date, setDate] = useState(day())
-  const [note, setNote] = useState('')
   const [file, setFile] = useState<File>()
   const [preview, setPreview] = useState('')
   const [error, setError] = useState('')
@@ -177,10 +175,10 @@ export function WorkshopPayModal({ row, close, saved }: { row: Entry; close: () 
         if (!file) { setBusy(false); return setError('Upload the proof of payment (a PDF or a picture).') }
         if (!/^(application\/pdf|image\/(png|jpeg|webp))$/.test(file.type)) { setBusy(false); return setError('The proof must be a PDF, PNG, JPG or WebP file.') }
         if (file.size > 3 * 1024 * 1024) { setBusy(false); return setError('The file is too big: 3 MB at most.') }
-        saved(await addPayment(String(row.id), { date, note: note.trim(), amount: value, proof: { name: file.name, data: await readAsDataUrl(file) } }))
+        saved(await addPayment(String(row.id), { date, note: '', amount: value, proof: { name: file.name, data: await readAsDataUrl(file) } }))
       } else {
         const used = parts.map((x) => ({ method: x.method, amount: round(Number(x.amount) || 0), reference: x.reference.trim() })).filter((x) => x.amount > 0)
-        saved(await addPayment(String(row.id), { date, note: note.trim(), parts: used }))
+        saved(await addPayment(String(row.id), { date, note: '', parts: used }))
       }
     } catch (e) { setError(e instanceof ApiError ? e.message : 'Could not save. Check your connection and try again.'); setBusy(false) }
   }
@@ -205,7 +203,6 @@ export function WorkshopPayModal({ row, close, saved }: { row: Entry; close: () 
         </div>
       </fieldset>}
       <p className={`flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm ${value > left ? 'bg-[#fcebed] text-[#903546]' : 'bg-erp-bg'}`}><span>Paid now <strong>{cash(value)}</strong> of {cash(left)}</span><span>{value > left ? `Over by ${cash(round(value - left))}` : after <= 0 ? 'Fully paid' : `Left after: ${cash(after)}`}</span></p>
-      <Field label="Note"><input className={control} maxLength={160} placeholder="Optional" value={note} onChange={(e) => setNote(e.target.value)}/></Field>
       {error && <p role="alert" className="text-sm font-medium text-[#b3261e]">{error}</p>}
       <div className="flex flex-wrap justify-end gap-2"><button type="button" onClick={close} className={button}>Cancel</button><button type="submit" disabled={busy || left <= 0} className={primary}><Icon name={out ? 'upload' : 'wallet'}/>{busy ? 'Saving…' : out ? 'Save proof' : 'Save payment'}</button></div>
     </form>

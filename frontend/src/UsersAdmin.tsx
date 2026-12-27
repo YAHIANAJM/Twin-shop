@@ -7,6 +7,8 @@ import UserActivity from './UserActivity'
 import { locale } from './i18n/translate'
 import { Badge, Field, Icon, Modal, Table, button, control, primary, type Column } from './erpUI'
 
+/** Invitations by email are switched off for now: accounts are created with Add User (email + password). Set to true to bring them back. */
+const INVITES = false
 interface Invitation { id: string; email: string; name: string; role: 'director' | 'assistant'; pages: string[] | null; invitedBy: string | null; expiresAt: string }
 /** What the server answers after sending (or trying to send) an invitation email. */
 interface InviteResult { invitation: Invitation; emailSent: boolean; reason?: 'SMTP_NOT_CONFIGURED' | 'SEND_FAILED'; link?: string }
@@ -37,7 +39,7 @@ export default function UsersAdmin({ currentCode, logs }: { currentCode: string;
   const load = useCallback(async () => {
     try {
       setUsers((await api<{ users: ApiUser[] }>('/api/users')).users)
-      setInvitations((await api<{ invitations: Invitation[] }>('/api/users/invitations')).invitations)
+      if (INVITES) setInvitations((await api<{ invitations: Invitation[] }>('/api/users/invitations')).invitations)
       setError('')
     }
     catch (e) { setError(errorText(e)) }
@@ -69,7 +71,7 @@ export default function UsersAdmin({ currentCode, logs }: { currentCode: string;
     <div className="flex flex-wrap items-center justify-between gap-2">
       <p className="text-sm text-erp-muted">{loading ? 'Loading users…' : `${users.length} account${users.length === 1 ? '' : 's'}${invitations.length ? ` · ${invitations.length} pending invitation${invitations.length === 1 ? '' : 's'}` : ''} · changes are saved to the database`}</p>
       <div className="flex flex-wrap gap-2">
-        <button type="button" className={button} onClick={() => setInviting(true)}><Icon name="arrow" />Invite user</button>
+        {INVITES && <button type="button" className={button} onClick={() => setInviting(true)}><Icon name="arrow" />Invite user</button>}
         <button type="button" className={primary} onClick={() => setEditing('new')}><Icon name="plus" />Add User</button>
       </div>
     </div>

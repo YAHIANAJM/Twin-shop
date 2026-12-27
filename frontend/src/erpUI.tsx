@@ -133,7 +133,7 @@ export function FilterMenu({ filters, count, clear, period }: { filters: PanelIt
     </div>}
   </div>
 }
-export function Table({ name, rows, columns, action, compact = false, avatar, server, menu, toolbar, remove, filters = [], period }: { period?: Period; filters?: TableFilter[]; remove?: (row: Entry) => void; toolbar?: ReactNode; name: string; rows: Entry[]; columns: Column[]; compact?: boolean; avatar?: 'clients' | 'suppliers' | 'employees' | 'products'; server?: ServerPaging; menu?: (row: Entry) => { label: string; icon: string; run: () => void; danger?: boolean }[]; action?: (row: Entry) => void }) {
+export function Table({ name, rows, columns, action, compact = false, avatar, server, menu, toolbar, remove, filters = [], period, rowButton }: { rowButton?: (row: Entry) => ReactNode; period?: Period; filters?: TableFilter[]; remove?: (row: Entry) => void; toolbar?: ReactNode; name: string; rows: Entry[]; columns: Column[]; compact?: boolean; avatar?: 'clients' | 'suppliers' | 'employees' | 'products'; server?: ServerPaging; menu?: (row: Entry) => { label: string; icon: string; run: () => void; danger?: boolean }[]; action?: (row: Entry) => void }) {
   const [query, setQuery] = useState(server?.query ?? '')
   const [filter, setFilter] = useState(server?.filter ?? '')
   const [sort, setSort] = useState<{ key: string; reverse: boolean }>()
@@ -141,7 +141,7 @@ export function Table({ name, rows, columns, action, compact = false, avatar, se
   const [pick, setPick] = useState<Record<string, string>>({}) // product group -> the colour shown
   const [page, setPage] = useState(1)
   const [size, setSize] = useState(8)
-  const acts = !!(action || remove)
+  const acts = !!(action || remove || rowButton)
   const filterKey = columns.find((c) => c.type === 'badge')?.key ?? columns[1]?.key
   const choices = server?.choices ?? [...new Set(rows.map((r) => String(r[filterKey] ?? '')).filter(Boolean))]
   const inExtra = (r: Entry) => filters.every((f) => f.onChange || !extra[f.key] || String(r[f.key] ?? '') === extra[f.key])
@@ -169,7 +169,7 @@ export function Table({ name, rows, columns, action, compact = false, avatar, se
           {columns.map((c, i) => <td key={c.key} className={`px-4 py-2.5 ${c.type || i === 0 ? 'whitespace-nowrap' : ''} ${i === 0 ? 'font-semibold text-erp-primary' : ''}`}>
             {avatar && c.key === 'name' ? <span className="flex items-center gap-2.5">{avatar === 'clients' ? <Initials name={r.name} className="size-8 text-xs"/> : (avatar === 'products' ? <ProductPicture src={personPicture(r, avatar)} className="size-8 !rounded-lg"/> : <img src={personPicture(r, avatar)} alt="" className="size-8 shrink-0 rounded-full object-cover"/>)}{none(r[c.key])}</span> : c.type === 'color' && variantsOf(r).length > 1 ? <span className="inline-flex items-center gap-2"><span role="group" aria-label="Colours" className="inline-flex items-center gap-1.5">{variantsOf(r).map((v) => <button key={v.id} type="button" title={v.color} aria-label={`Colour ${v.color}`} aria-pressed={v.id === r.id} onClick={() => setPick((x) => ({ ...x, [base.id]: v.id }))} className={`size-4 rounded-full border border-black/15 ${v.id === r.id ? 'ring-2 ring-erp-primary ring-offset-2' : 'hover:scale-110'}`} style={{ background: v.colorHex || '#9AA0A6' }}/>)}</span>{String(r.color).startsWith('#') ? null : String(r.color)}</span> : c.type === 'color' ? (r.color ? <span className="inline-flex items-center gap-2"><i className="size-4 shrink-0 rounded-full border border-black/15" style={{ background: String(r.colorHex || '#9AA0A6') }}/>{String(r.color).startsWith('#') ? null : String(r.color)}</span> : <span className="text-erp-muted">No colour</span>) : c.type === 'badge' ? <Badge value={String(none(r[c.key]))}/> : c.type === 'cash' ? cash(Number(r[c.key]) || 0) : c.type === 'date' ? pretty(String(r[c.key] ?? '')) : none(r[c.key])}
           </td>)}
-          {acts && <td className="whitespace-nowrap px-2">{remove && <button type="button" className={`${flat} hover:!text-[#b3261e]`} aria-label={`Delete ${r.id}`} title="Delete" onClick={() => remove(r)}><Icon name="trash"/></button>}{action && (menu && !compact ? <RowMenu items={menu(r)} label={`Actions for ${r.id}`}/> : <button type="button" className={flat} aria-label={`Open ${r.id}`} onClick={() => action(r)}><Icon name={compact ? 'right' : 'more'}/></button>)}</td>}
+          {acts && <td className="whitespace-nowrap px-2">{rowButton?.(r)}{remove && <button type="button" className={`${flat} hover:!text-[#b3261e]`} aria-label={`Delete ${r.id}`} title="Delete" onClick={() => remove(r)}><Icon name="trash"/></button>}{action && (menu && !compact ? <RowMenu items={menu(r)} label={`Actions for ${r.id}`}/> : <button type="button" className={flat} aria-label={`Open ${r.id}`} onClick={() => action(r)}><Icon name={compact ? 'right' : 'more'}/></button>)}</td>}
         </tr> })}
         {!matches.length && !server?.skeleton && <tr><td colSpan={columns.length + (acts ? 1 : 0)} className="px-4 py-10 text-center text-erp-muted">No matching {name.toLowerCase()}.</td></tr>}</tbody>
       </table>

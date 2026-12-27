@@ -24,7 +24,7 @@ export function StockOverview({ view, products, materials }: { view: 'products' 
   </section>
 }
 
-function StockCard({ group, open, edit }: { group: Entry[]; open: (id: string) => void; edit?: boolean }) {
+function StockCard({ group, open, edit, addColour }: { group: Entry[]; open: (id: string) => void; edit?: boolean; addColour?: (id: string) => void }) {
   // one card for the product: the colour dots switch the colour shown (its stock, price and picture)
   const [sel, setSel] = useState('')
   const r = group.find((x) => String(x.id) === sel) ?? group[0]
@@ -45,12 +45,15 @@ function StockCard({ group, open, edit }: { group: Entry[]; open: (id: string) =
       {([['In stock', `${have} units`], ['Minimum', `${min}`], ['Unit price', cash(Number(r.price) || 0)]] as const).map(([label, value]) => <div key={label}><dd className={`whitespace-nowrap text-sm font-semibold ${label === 'In stock' && state !== 'In stock' ? 'text-[#b3261e]' : ''}`}>{value}</dd><dt className="text-xs text-erp-muted">{label}</dt></div>)}
     </dl>
     <div className="flex items-center justify-between gap-2 text-sm"><span className="text-erp-muted">Stock value</span><span className="whitespace-nowrap rounded-full bg-erp-action px-2.5 py-0.5 font-semibold text-erp-on-action">{cash(Number(r.valuation) || have * (Number(r.price) || 0))}</span></div>
-    <button type="button" onClick={() => open(String(r.id))} className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-erp-line bg-white px-3 text-sm font-medium hover:bg-erp-bg"><Icon name={edit ? 'edit' : 'plus'} className="size-4" />{edit ? 'Edit' : 'Refill stock'}</button>
+    <div className="flex gap-2">
+      <button type="button" onClick={() => open(String(r.id))} className="inline-flex min-h-9 min-w-0 grow items-center justify-center gap-1.5 rounded-lg border border-erp-line bg-white px-3 text-sm font-medium hover:bg-erp-bg"><Icon name={edit ? 'edit' : 'plus'} className="size-4" />{edit ? 'Edit' : 'Refill stock'}</button>
+      {addColour && <button type="button" onClick={() => addColour(String(r.id))} className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-erp-line bg-white px-3 text-sm font-medium hover:bg-erp-bg"><Icon name="plus" className="size-4" />Colour</button>}
+    </div>
   </article>
 }
 
 /** Stock Overview as cards: the product picture, and everything we know about its stock under it. */
-export default function StockCards({ name, rows, open, edit, toolbar, filters = [], period }: { name: string; rows: Entry[]; open: (id: string) => void; edit?: boolean; toolbar?: ReactNode; filters?: TableFilter[]; period?: Period }) {
+export default function StockCards({ name, rows, open, edit, addColour, toolbar, filters = [], period }: { name: string; rows: Entry[]; open: (id: string) => void; edit?: boolean; addColour?: (id: string) => void; toolbar?: ReactNode; filters?: TableFilter[]; period?: Period }) {
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState('')
   const [page, setPage] = useState(1)
@@ -71,14 +74,14 @@ export default function StockCards({ name, rows, open, edit, toolbar, filters = 
       <FilterMenu filters={panel} count={panel.filter((f) => f.value).length} period={period} clear={() => setStatus('')} />
       {toolbar}
     </div>
-    {shown.length ? <div className="@container"><div className="grid grid-cols-1 gap-5 @md:grid-cols-2 @2xl:grid-cols-[repeat(4,minmax(0,1fr))]">{shown.map(([k, g]) => <StockCard key={k} group={g.map((r) => pics[String(r.id)] ? { ...r, avatarImage: pics[String(r.id)] } : r)} open={open} edit={edit} />)}</div></div>
+    {shown.length ? <div className="@container"><div className="grid grid-cols-1 gap-5 @md:grid-cols-2 @2xl:grid-cols-[repeat(4,minmax(0,1fr))]">{shown.map(([k, g]) => <StockCard key={k} group={g.map((r) => pics[String(r.id)] ? { ...r, avatarImage: pics[String(r.id)] } : r)} open={open} edit={edit} addColour={addColour} />)}</div></div>
       : <p className="rounded-2xl border border-erp-line px-4 py-10 text-center text-sm text-erp-muted">No matching {name.toLowerCase()}.</p>}
     <FooterPager><Pager total={groups.length} page={active} size={size} onPage={setPage} onSize={(n) => { setSize(n); setPage(1) }} /></FooterPager>
   </section>
 }
 
 /* ---- materials: a black-and-white drawing for each kind of material (see MaterialArt.tsx), or the picture the user uploaded ---- */
-function MaterialCard({ r, open }: { r: MaterialRow; open: (r: MaterialRow) => void }) {
+function MaterialCard({ r, open, edit }: { r: MaterialRow; open: (r: MaterialRow) => void; edit?: (r: MaterialRow) => void }) {
   const have = Number(r.stock) || 0
   return <article aria-label={r.name} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3.5 rounded-2xl bg-[#f2f1ef] px-4 py-4">
     <div className="grid aspect-[4/3] place-items-center overflow-hidden rounded-xl bg-white p-4">{r.image ? <img src={String(r.image)} alt="" draggable={false} className="size-full select-none object-contain mix-blend-multiply" /> : <MaterialArt kind={kindOf(r.name)} className="size-full max-h-40" />}</div>
@@ -92,12 +95,13 @@ function MaterialCard({ r, open }: { r: MaterialRow; open: (r: MaterialRow) => v
     <div className="flex items-center justify-between gap-2 text-sm"><span className="text-erp-muted">Stock value</span><span className="whitespace-nowrap rounded-full bg-erp-action px-2.5 py-0.5 font-semibold text-erp-on-action">{cash(Number(r.value) || 0)}</span></div>
     <div className="flex gap-2">
       <button type="button" onClick={() => open(r)} className="inline-flex min-h-9 min-w-0 grow items-center justify-center rounded-lg border border-erp-line bg-white px-3 text-sm font-medium hover:bg-erp-bg">View purchases</button>
+      {edit && <button type="button" onClick={() => edit(r)} className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-erp-line bg-white px-3 text-sm font-medium hover:bg-erp-bg"><Icon name="edit" className="size-4" />Edit</button>}
     </div>
   </article>
 }
 
 /** The materials as cards (paged by the server, like the table). */
-export function MaterialCards({ name, rows, server, open, toolbar, filters = [], period }: { name: string; rows: MaterialRow[]; server: ServerPaging; open: (r: MaterialRow) => void; toolbar?: ReactNode; filters?: TableFilter[]; period?: Period }) {
+export function MaterialCards({ name, rows, server, open, edit, toolbar, filters = [], period }: { name: string; rows: MaterialRow[]; server: ServerPaging; open: (r: MaterialRow) => void; edit?: (r: MaterialRow) => void; toolbar?: ReactNode; filters?: TableFilter[]; period?: Period }) {
   const [query, setQuery] = useState(server.query)
   const panel: PanelItem[] = filters.map((f) => ({ label: f.label, kind: f.kind, value: f.value ?? '', options: f.options ?? [], set: (v: string) => f.onChange?.(v) })).filter((f: PanelItem) => f.kind === 'number' || f.options.length > 0 || f.value)
   return <section aria-label={name} aria-busy={server.loading} className={`grid gap-4 ${server.loading ? 'opacity-70' : ''}`}>
@@ -107,7 +111,7 @@ export function MaterialCards({ name, rows, server, open, toolbar, filters = [],
       {toolbar}
     </div>
     {server.skeleton ? <div aria-hidden="true" className="@container"><div className="grid grid-cols-1 gap-5 @md:grid-cols-2 @2xl:grid-cols-[repeat(4,minmax(0,1fr))]">{Array.from({ length: 8 }, (_, i) => <div key={i} className="grid gap-3 rounded-2xl bg-[#f2f1ef] px-4 py-4"><Bone className="aspect-[4/3] w-full rounded-xl" /><Bone className="h-5 w-28" /><Bone className="h-14 w-full" /><Bone className="h-9 w-full" /></div>)}</div></div>
-      : rows.length ? <div className="@container"><div className="grid grid-cols-1 gap-5 @md:grid-cols-2 @2xl:grid-cols-[repeat(4,minmax(0,1fr))]">{rows.map((r) => <MaterialCard key={r.id} r={r} open={open} />)}</div></div>
+      : rows.length ? <div className="@container"><div className="grid grid-cols-1 gap-5 @md:grid-cols-2 @2xl:grid-cols-[repeat(4,minmax(0,1fr))]">{rows.map((r) => <MaterialCard key={r.id} r={r} open={open} edit={edit} />)}</div></div>
       : <p className="rounded-2xl border border-erp-line px-4 py-10 text-center text-sm text-erp-muted">No matching {name.toLowerCase()}.</p>}
     <FooterPager>{server.skeleton ? <PagerSkeleton /> : <Pager total={server.total} page={Math.min(server.page, Math.max(1, Math.ceil(server.total / server.size)))} size={server.size} onPage={server.onPage} onSize={server.onSize} />}</FooterPager>
   </section>

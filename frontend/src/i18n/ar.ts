@@ -471,11 +471,14 @@ const pairs: [string, string][] = [
   ['Create invoice', 'إنشاء فاتورة'], ['Proof of payment: cash receipt, check photo or card slip (optional)', 'إثبات الأداء: وصل نقدي أو صورة الشيك أو وصل البطاقة (اختياري)'],
   ['All Time', 'كل الفترات'], ['Export', 'تصدير'], ['PDF document', 'ملف PDF'], ['Excel spreadsheet', 'ملف Excel'], ['Word document', 'ملف Word'], ['CSV file', 'ملف CSV'],
   ['Clients, suppliers, materials, samples, orders and stock — managed together in one workspace.', 'الزبناء والموردون والمواد والطلبيات والمخزون — كلها في فضاء عمل واحد.'],
+  ['Partly approved', 'مصادق عليه جزئيا'], ['Review the deductions before approving this line.', 'راجع الخصومات قبل المصادقة على هذا السطر.'], ['Approve the attendance records of this employee first.', 'صادق أولا على سجلات حضور هذا الموظف.'],
 ]
 export const ar: Record<string, string> = Object.fromEntries(pairs)
 
 /** Sentences with a changing part. $1 = the part (it is translated too). */
 export const arPatterns: [RegExp, string][] = [
+  [/^Approve payroll of (.+)\?$/, 'المصادقة على أجر $1؟'],
+  [/^Edit stock · (.+)$/, 'تعديل المخزون · $1'],
   [/^Colour (\d+)$/, 'اللون $1'],
   [/^No attendance in this week\. Switched to the week of (.+), which has some: press Calculate again\.$/, 'لا يوجد حضور في هذا الأسبوع. تم الانتقال إلى أسبوع $1 الذي يحتوي على حضور: اضغط «حساب» مرة أخرى.'],
   [/^Overtime hours · (.+)\/h$/, 'الساعات الإضافية · $1/س'],
